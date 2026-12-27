@@ -131,6 +131,22 @@ def test_required_literals_find_numbers_phrases_colors_and_links() -> None:
         ("가" * 801, True),
         ("안드로이드 날씨앱 만들거야", False),
         ("설계 문서 작성 도구를 만들어줘", False),
+        # 파일 형식이나 '대화 기반' 같은 말이 제품 설명이면 기획안 참조가 아니다.
+        ("대화 기반 영어 학습 앱 만들어줘", False),
+        ("대화 기반으로 영어를 배우는 앱", False),
+        ("채팅 기반 상담 앱", False),
+        ("대화 내용 기반 요약 앱", False),
+        ("명세 기반 테스트 도구", False),
+        ("워드 .docx 파일을 PDF로 바꾸는 앱", False),
+        # 실제 원본을 가리키는 표현은 계속 막는다.
+        ("기획안.docx로 만들어줘", True),
+        ("PLAN.md 보고 만들어줘", True),
+        ("기획안 기반 앱 만들어줘", True),
+        ("대화한 내용 기반으로 만들어줘", True),
+        ("대화 내용을 바탕으로 앱 만들어줘", True),
+        ("대화 기반으로 만들어줘", True),
+        ("요구사항 기준으로 만들어줘", True),
+        ("PRD 기반으로 개발해줘", True),
     ],
 )
 def test_existing_plan_or_conversation_reference_is_detected(
@@ -273,6 +289,57 @@ def test_location_must_contain_the_item_not_just_exist_elsewhere() -> None:
     assert "원문 내용" in (problem("docs/REQUIREMENTS.md#FR-003") or "")
     assert "찾을 수 없음" in (problem("docs/REQUIREMENTS.md#FR-00") or "")
     assert "문서가 없음" in (problem("docs/NONE.md#FR-002") or "")
+
+
+def _reflected_problem(source: str, document: str) -> str | None:
+    plan = build_source_plan(SourcePlanOrigin.FILE, "P.md", source)
+    coverage = {
+        "SRC-001": SourceCoverage(
+            disposition=SourceDisposition.REFLECTED, locations=["docs/REQUIREMENTS.md#FR-001"]
+        )
+    }
+    return evaluate_source_coverage(plan, coverage, {"docs/REQUIREMENTS.md": document})[0].problem
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "비밀번호는 SHA-256 해시로 보관",
+        "파일은 UTF-8로 저장한다",
+        "통신은 AES-128로 암호화",
+        "FR-012 로그인은 5회까지",
+    ],
+)
+def test_technical_names_with_numbers_can_be_reflected(text: str) -> None:
+    assert _reflected_problem(f"- {text}", f"- FR-001 {text}") is None
+
+
+def test_document_ids_are_not_evidence_but_technical_numbers_are_checked() -> None:
+    changed = _reflected_problem(
+        "- 비밀번호는 SHA-256 해시로 보관", "- FR-001 비밀번호는 SHA-1 해시로 보관"
+    )
+    assert "256" in (changed or "")
+    for document_id in ("FR-012", "AC-012", "NFR-A11Y-012", "TASK-12", "RISK-012"):
+        problem = _reflected_problem(
+            "- 알림은 12번 보낸다", f"- FR-001 알림은 보낸다 ({document_id})"
+        )
+        assert "12" in (problem or ""), document_id
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_code_block_comment_does_not_end_the_section(fence: str) -> None:
+    document = (
+        f"## FR-001 설치\n{fence}bash\n# 주석\nrun\n{fence}\n설치 뒤 재시작 7초\n"
+        "## FR-002 종료\n종료 대기 9초\n"
+    )
+    assert _reflected_problem("- 설치 뒤 재시작 7초", document) is None
+    # 코드 블록 밖의 실제 다음 제목에서는 여전히 끝난다.
+    assert "9" in (_reflected_problem("- 종료 대기 9초", document) or "")
+
+
+def test_code_block_comment_does_not_end_a_list_item() -> None:
+    document = "- FR-001 설치\n  ```bash\n  # 주석\n  run\n  ```\n  설치 뒤 재시작 7초\n"
+    assert _reflected_problem("- 설치 뒤 재시작 7초", document) is None
 
 
 def test_record_rejects_unknown_ids_and_missing_reasons(tmp_path: Path) -> None:

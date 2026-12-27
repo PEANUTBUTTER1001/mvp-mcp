@@ -34,13 +34,27 @@ _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}(?![0-9A-Za-z])")
 _SECTION_REFERENCE = re.compile(r"§\s*\d+(?:\.\d+)*")
 _QUOTED = re.compile(r"`([^`]+)`|“([^”]+)”|\"([^\"]+)\"|‘([^’]+)’|「([^」]+)」")
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)*")
-_DOCUMENT_ID = re.compile(r"\b[A-Z]{2,}-\d+")
+# 문서가 매긴 ID(FR-001, TASK-12)만 뜻한다. UTF-8·SHA-256 같은 기술 이름은 원문의 수치다.
+_DOCUMENT_ID = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    r"(?:BIZ|FR|NFR|DATA|SEC|AC|TASK|TEST|REL|ASR|ADR|SRC|CHG)-\d+"
+    r"|[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-0\d+"
+    r"|NFR-(?:PERF|A11Y)-\d+)"
+)
+_BASIS = r"(?:토대|기반|기준|바탕)"
 _PLAN_REFERENCE = re.compile(
-    r"\.(?:md|markdown|txt|docx?|pdf|hwpx?)(?![0-9A-Za-z])"
-    r"|(?:기획|계획|명세|설계|요구사항)\s?(?:안|서|문서)?\s?(?:을|를)?\s?(?:토대|기반|기준|바탕)"
-    r"|(?:SRS|PRD)\s?(?:을|를)?\s?(?:토대|기반|기준|바탕)"
+    # 확장자만 말하면(.docx 변환 앱) 제품 설명이므로 파일 이름이 있어야 한다.
+    r"[0-9A-Za-z가-힣_)\]-]\.(?:md|markdown|txt|docx?|pdf|hwpx?)(?![0-9A-Za-z])"
+    rf"|(?:기획|계획|명세|설계|요구사항)\s?(?:안|서|문서)\s?(?:을|를)?\s?{_BASIS}"
+    rf"|(?:기획|계획|명세|설계|요구사항)\s?(?:을|를)?\s?{_BASIS}(?:으로|로)"
+    rf"|(?:SRS|PRD)\s?(?:을|를)?\s?{_BASIS}"
     r"|(?:지금까지|앞서|이전에)\s?(?:나눈\s?)?(?:대화|논의|채팅)"
-    r"|(?:대화|논의|채팅)\s?(?:한|했던|된)?\s?(?:내용|구상)?\s?(?:을|를)?\s?(?:토대|기반|기준|바탕)",
+    rf"|(?:대화|논의|채팅)\s?(?:한|했던|된)\s?(?:내용|구상)?\s?(?:을|를)?\s?{_BASIS}"
+    rf"|(?:대화|논의|채팅)\s?(?:내용|구상)\s?(?:을|를)?\s?{_BASIS}(?:으로|로)"
+    r"|(?:대화|논의|채팅)\s?(?:을|를)?\s?(?:토대|바탕)(?:으로|로)"
+    # '대화 기반으로 배우는 앱'은 제품 설명이므로 바로 만들라는 말이 이어질 때만 참조로 본다.
+    r"|(?:대화|논의|채팅)\s?(?:을|를)?\s?(?:기반|기준)(?:으로|로)\s?"
+    r"(?:만들|작성|진행|개발|구현|시작|생성|정리|문서)",
     flags=re.IGNORECASE,
 )
 
@@ -153,6 +167,8 @@ def required_literals(text: str) -> list[str]:
     for match in _QUOTED.finditer(remaining):
         literals.append(next(group for group in match.groups() if group is not None).strip())
     remaining = _SECTION_REFERENCE.sub(" ", _HEX_COLOR.sub(" ", _QUOTED.sub(" ", remaining)))
+    # 문서 ID는 서버가 새로 매기므로 원본의 번호가 남아 있기를 요구하지 않는다.
+    remaining = _DOCUMENT_ID.sub(" ", remaining)
     literals.extend(_NUMBER.findall(remaining))
     return list(dict.fromkeys(item for item in literals if item))
 
@@ -388,39 +404,59 @@ def _region(content: str, anchor: str) -> str:
         return ""
     pattern = re.compile(rf"(?<![0-9a-z가-힣]){re.escape(wanted)}(?![0-9a-z])")
     lines = content.splitlines()
+    fenced = _fenced_indexes(lines)
     collected: list[str] = []
     for index, line in enumerate(lines):
         if not pattern.search(_normalize(line)):
             continue
         collected.append(line)
-        heading = _HEADING.match(line)
+        heading = None if index in fenced else _HEADING.match(line)
         if heading and len(heading.group(1)) > 1:
-            collected.extend(_section_lines(lines, index, len(heading.group(1))))
+            collected.extend(_section_lines(lines, index, len(heading.group(1)), fenced))
         elif not heading and not _is_table_row(line):
-            collected.extend(_continued_lines(lines, index))
+            collected.extend(_continued_lines(lines, index, fenced))
     return "\n".join(collected)
 
 
-def _section_lines(lines: list[str], index: int, level: int) -> list[str]:
+def _fenced_indexes(lines: list[str]) -> set[int]:
+    """코드 블록에 속한 행. 그 안의 ``# 주석``은 제목이 아니다."""
+
+    fenced: set[int] = set()
+    marker: str | None = None
+    for index, line in enumerate(lines):
+        if marker is None:
+            opening = _FENCE.match(line)
+            if opening:
+                marker = opening.group(1)
+                fenced.add(index)
+            continue
+        fenced.add(index)
+        if line.lstrip().startswith(marker):
+            marker = None
+    return fenced
+
+
+def _section_lines(lines: list[str], index: int, level: int, fenced: set[int]) -> list[str]:
     body = []
-    for line in lines[index + 1 :]:
-        heading = _HEADING.match(line)
+    for position, line in enumerate(lines[index + 1 :], start=index + 1):
+        heading = None if position in fenced else _HEADING.match(line)
         if heading and len(heading.group(1)) <= level:
             break
         body.append(line)
     return body
 
 
-def _continued_lines(lines: list[str], index: int) -> list[str]:
+def _continued_lines(lines: list[str], index: int, fenced: set[int]) -> list[str]:
     own_indent = _indent(lines[index])
     body: list[str] = []
     after_blank = False
-    for line in lines[index + 1 :]:
+    for position, line in enumerate(lines[index + 1 :], start=index + 1):
         if not line.strip():
             after_blank = True
             continue
         nested = _indent(line) > own_indent
-        if _HEADING.match(line) or (not nested and (after_blank or _LIST_MARKER.match(line))):
+        is_heading = position not in fenced and _HEADING.match(line)
+        if is_heading or (not nested and (after_blank or _LIST_MARKER.match(line))):
             break
         if _is_table_row(line) and not nested:
             break
