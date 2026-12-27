@@ -8,7 +8,8 @@ from mcp.server.fastmcp import FastMCP
 
 SERVER_INSTRUCTIONS = (
     "이 서버는 HUMAN_AI_REPOSITORY_DOCUMENTATION_GUIDE 기반 문서 패키지를 생성한다. "
-    "새 제품·기능·리팩터링·결함·문서화 요청은 documentation_start_adaptive_wizard(phase='intake', user_request, project_root, request_key, source_plan_origin, source_plan_path, write_policy)로 시작한다. "
+    "사용자가 /mvpmcp(플러그인은 /mvpmcp:mvpmcp) 또는 $mvpmcp를 직접 입력했거나 이 서버의 Prompt를 직접 선택했을 때만 새 문서 생성을 시작하라. 그런 입력이 없는 제품·기능·리팩터링·결함·문서화 요청에는 시작·미리보기 도구를 호출하지 말고 일반 요청으로 처리하라. 이미 시작한 Run의 재개와 Codex 계획 실행은 다시 입력받지 않는다. "
+    "시작할 때는 documentation_start_adaptive_wizard(phase='intake', user_request, project_root, request_key, source_plan_origin, source_plan_path, write_policy)를 사용한다. "
     "시작 전에 기획안 원본을 정하라. 사용자가 지정한 기획안 파일이 있으면 새로 만들지 말고 그대로 쓰고, 대화로만 기획했으면 요약 없이 확정·보류·제외·미정과 수치·문구·예외를 <project_root>/docs/PRODUCT_PLAN.md에 저장(기존 파일 덮어쓰기 금지)하고, 사용자 발언을 순서대로 한 행씩 적은 '대화 확인 목록'으로 빠진 결정을 보완한 뒤 native 질문으로 1회만 확인하라. 기존 파일은 source_plan_origin='file', 대화로 만든 기획안은 'conversation', 한 줄 아이디어만 'none'으로 시작한다. 원본은 디스크에서 끝까지 다시 읽고 user_request에 경로를 적으며, 원본에 답이 있는 문항은 묻지 말고 그 답을 제출하라. "
     "원본이 있으면 documentation_validate_package 전에 원본의 모든 항목을 후보 문서와 대조하라. documentation_source_coverage로 항목을 끝까지 읽고 documentation_record_source_coverage에 반영(위치)·변경(위치·사유)·보류(사유)·제외(사유)를 기록한다. 처리되지 않은 항목이 있으면 서버가 검증·반영을 거부하므로 빠진 내용은 먼저 문서에 보완하고, 기록만 맞추려고 변경·제외로 돌리지 마라. 근거 없는 변경·보류·제외는 preview 전에 1회 확인하라. "
     "이 Tool은 질문 schema만 반환하며 브라우저를 열거나 대기하지 않는다. Codex에서는 request_user_input, Claude Code에서는 AskUserQuestion, Gemini CLI에서는 ask_user로 반환 질문만 표시한 뒤 documentation_submit_adaptive_wizard_answers에 같은 run_id·phase·answers를 제출하라. "

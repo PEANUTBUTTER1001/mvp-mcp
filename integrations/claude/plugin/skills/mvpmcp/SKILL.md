@@ -1,6 +1,7 @@
 ---
 name: mvpmcp
-description: Create a validated Human-AI repository documentation package from a product idea (Claude Code, Codex, Antigravity).
+description: Create a validated Human-AI repository documentation package from a product idea (Claude Code, Codex, Antigravity). Use only when the user explicitly types /mvpmcp, /mvpmcp:mvpmcp, or $mvpmcp.
+disable-model-invocation: true
 ---
 
 # mvp-mcp 문서 패키지 생성 — Claude Code·Codex·Antigravity 겸용
@@ -8,6 +9,9 @@ description: Create a validated Human-AI repository documentation package from a
 사용자가 `/mvpmcp`(Claude Code 플러그인은 `/mvpmcp:mvpmcp`, Codex·Antigravity는 `$mvpmcp`) 뒤에 제품·프로젝트
 아이디어를 입력하면 Web Wizard·localhost URL을 열지 않는다. 기존 패키지는 `<project_root>/.mvpmcp/` 아래 Run
 전용 폴더로 구분하고, 새 문서 생성은 아래 adaptive 경로를 사용한다.
+
+사용자가 위 명령을 직접 입력했을 때만 시작한다. 명령 없는 문서 정리·기능 추가·버그 수정 같은 일반 요청에는 이 스킬과
+시작·미리보기 도구를 쓰지 않는다. 이미 시작한 Run의 재개와 Codex 계획 실행은 같은 흐름의 계속이므로 다시 입력받지 않는다.
 
 ## 클라이언트별 질문 도구
 

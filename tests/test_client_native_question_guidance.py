@@ -265,3 +265,23 @@ def test_server_guidance_requires_planning_source_and_coverage_check() -> None:
             "서버가 검증·반영을 거부",
         ):
             assert contract in text, f"서버 기획안 안내 누락: {contract}"
+
+
+def test_new_document_run_requires_explicit_command() -> None:
+    """명령 없는 일반 요청으로 mvp-mcp가 시작되지 않도록 세 안내가 같은 조건을 둔다."""
+    from mvp_mcp.main import build
+    from mvp_mcp.presentation.prompts.workflow import SERVER_INSTRUCTIONS
+
+    server = build()
+    assert server.instructions == SERVER_INSTRUCTIONS
+    assert "문서화 요청은 documentation_start_adaptive_wizard" not in SERVER_INSTRUCTIONS
+    assert "시작·미리보기 도구를 호출하지 말고" in SERVER_INSTRUCTIONS
+
+    tools = {tool.name: tool.description or "" for tool in server._tool_manager.list_tools()}
+    for text in (
+        SERVER_INSTRUCTIONS,
+        tools["documentation_start_adaptive_wizard"],
+        tools["documentation_preview_adaptive_wizard"],
+    ):
+        assert "/mvpmcp" in text and "$mvpmcp" in text
+        assert "직접 입력했" in text and "때만" in text

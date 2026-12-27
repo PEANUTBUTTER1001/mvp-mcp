@@ -52,6 +52,9 @@ def register_documentation_preview_adaptive_wizard_tool(
     ) -> str:
         """저장 없이 Wizard 질문·답을 미리 검증한다(읽기 전용, Codex Plan 모드용).
 
+        사용자가 `/mvpmcp`·`/mvpmcp:mvpmcp`·`$mvpmcp`를 직접 입력했거나 이 서버의 Prompt를 직접
+        선택했을 때만 새로 시작한다. 그런 입력이 없는 일반 요청에는 호출하지 않는다.
+
         Codex는 질문 UI(`request_user_input`)가 Plan 모드에만 있고 Plan 모드에서는 저장 호출을
         하지 않는다. 그래서 Plan 모드에서 이 도구로 설문을 끝내고, 계획 실행 단계에서 같은 값으로
         시작·제출한다. 인자 형식은 시작·제출 도구와 같다.

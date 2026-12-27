@@ -49,10 +49,11 @@ def test_local_marketplace_points_at_plugin() -> None:
     assert (_ROOT / entry["source"]).resolve() == _PLUGIN.resolve()
 
 
-def test_skill_names_match_folders_and_prototype_is_explicit_only() -> None:
+def test_skill_names_match_folders_and_are_explicit_only() -> None:
     for name in ("mvpmcp", "mvpmcpprototype"):
-        assert _frontmatter(_PLUGIN / "skills" / name / "SKILL.md")["name"] == name
-    assert _frontmatter(_PROTOTYPE)["disable-model-invocation"] == "true"
+        frontmatter = _frontmatter(_PLUGIN / "skills" / name / "SKILL.md")
+        assert frontmatter["name"] == name
+        assert frontmatter["disable-model-invocation"] == "true"
     assert not (_ROOT / "integrations" / "claude" / "SKILL.md").exists()
 
 

@@ -112,8 +112,12 @@ uv run mvp-mcp
 
 | 스킬 | 명령 | 역할 |
 |---|---|---|
-| `mvpmcp` | `/mvpmcp:mvpmcp <아이디어>` | 설문 → 후보 문서 작성·검증·반영까지. 시제품은 만들지 않고 아래 스킬을 안내 |
+| `mvpmcp` | `/mvpmcp:mvpmcp <아이디어>` | 설문 → 후보 문서 작성·검증·반영까지. 시제품은 만들지 않고 아래 스킬을 안내. 명시 호출 전용(`disable-model-invocation`) |
 | `mvpmcpprototype` | `/mvpmcp:mvpmcpprototype [문서 경로]` | 가장 최근 `.mvpmcp/*/docs/*.md`(또는 지정 경로)를 방안으로 프로토타입 스킬 원문대로 단일 HTML을 `outputs/`에 생성. 명시 호출 전용(`disable-model-invocation`) |
+
+문서 생성은 사용자가 `/mvpmcp:mvpmcp`(Codex·Antigravity는 `$mvpmcp`, Gemini는 `/mvpmcp`)를 직접 입력했을 때만
+시작한다. 명령 없는 일반 요청에는 AI가 mvp-mcp를 시작하지 않도록 스킬 설정, 서버 지침, 시작·미리보기 도구 설명에
+같은 조건을 둔다. 서버는 명령 입력 여부를 직접 확인할 수 없으므로 도구 호출 자체를 차단하지는 않는다.
 
 설치는 위 `uv run scripts/install.py`가 처리한다. 수동으로 하려면:
 

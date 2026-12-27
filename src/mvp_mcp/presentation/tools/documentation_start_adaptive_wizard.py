@@ -58,6 +58,9 @@ def register_documentation_start_adaptive_wizard_tool(
     ) -> str:
         """질문 schema를 반환한다. 브라우저를 열거나 답변을 기다리지 않는다.
 
+        사용자가 `/mvpmcp`·`/mvpmcp:mvpmcp`·`$mvpmcp`를 직접 입력했거나 이 서버의 Prompt를 직접
+        선택했을 때만 새로 시작한다. 그런 입력이 없는 일반 요청에는 호출하지 않는다.
+
         Codex는 `request_user_input`, Claude Code는 `AskUserQuestion`, Gemini CLI는
         `ask_user`로 반환된 질문을 표시한 뒤 `documentation_submit_adaptive_wizard_answers`에
         구조화 답변을 제출한다. `phase="intake"`에는 최초 요청·절대 project_root·request_key가,
