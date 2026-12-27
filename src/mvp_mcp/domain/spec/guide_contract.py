@@ -6,6 +6,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
+TECH_STACK_SECTION = "기술 스택"
+TECH_STACK_HEADERS = ("분류", "기술·버전", "역할", "근거 상태", "결정·근거")
+TECH_STACK_EVIDENCE_STATUSES = ("CONFIRMED", "DETECTED", "RECOMMENDED", "UNRESOLVED")
+TECH_STACK_MARKDOWN_HEADER = (
+    "| " + " | ".join(TECH_STACK_HEADERS) + " |\n|" + "---|" * len(TECH_STACK_HEADERS)
+)
+
 
 @dataclass(frozen=True)
 class DocumentContract:
@@ -57,7 +65,7 @@ DOCUMENT_CONTRACTS: dict[str, DocumentContract] = {
             "관련 요구사항과 ASR",
             "현재 구조",
             "변경 후 구조",
-            "기술 스택",
+            TECH_STACK_SECTION,
             "디렉터리 구조",
             "C4 모델",
             "컴포넌트 책임",

@@ -13,6 +13,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from mvp_mcp.core.exceptions import PipelineError
 from mvp_mcp.data.spec.candidate_package_repository import CandidatePackageRepository
+from mvp_mcp.data.spec.source_plan_file_reader import SourcePlanFileReader
 from mvp_mcp.data.spec.spec_repository_impl import InMemorySpecRepository
 from mvp_mcp.data.spec.sqlite_adaptive_wizard_run_repository import (
     SqliteAdaptiveWizardRunRepository,
@@ -71,7 +72,7 @@ def _wire(tmp_path: Path) -> tuple[
     specs = InMemorySpecRepository()
     templates = InMemoryTemplateRepository()
     return (
-        StartAdaptiveWizardUseCase(runs, clock),
+        StartAdaptiveWizardUseCase(runs, clock, SourcePlanFileReader()),
         OpenAdaptiveDesignWizardUseCase(runs, clock),
         SubmitAdaptiveWizardAnswersUseCase(runs, clock),
         CreateAdaptiveWizardDraftUseCase(
@@ -399,6 +400,7 @@ def test_mcp_start_returns_defaults_warnings_and_design_guidance(tmp_path: Path)
                         "documentation_start_adaptive_wizard",
                         {
                             "phase": "intake",
+                            "source_plan_origin": "none",
                             "user_request": "PT 예약",
                             "project_root": "C:/workspace/pt",
                             "request_key": "mcp-intake-v2-0001",

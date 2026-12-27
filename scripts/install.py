@@ -86,10 +86,10 @@ class Context:
     def server_args(self) -> list[str]:
         return ["--directory", self.repository.as_posix(), "run", SERVER_NAME]
 
-    def skill_sources(self, host: str) -> dict[str, Path]:
-        integrations = self.repository / "integrations"
-        prototype = integrations / "claude" / "plugin" / "skills" / "mvpmcpprototype" / "SKILL.md"
-        return {"mvpmcp": integrations / host / "SKILL.md", "mvpmcpprototype": prototype}
+    def skill_sources(self) -> dict[str, Path]:
+        # 세 서비스가 같은 겸용 스킬 한 벌을 쓴다(Codex는 Claude 플러그인도 가져온다).
+        skills = self.repository / "integrations" / "claude" / "plugin" / "skills"
+        return {name: skills / name / "SKILL.md" for name in ("mvpmcp", "mvpmcpprototype")}
 
 
 def default_desktop_config_dirs(home: Path) -> tuple[Path, ...]:
@@ -124,9 +124,12 @@ def _read(path: Path) -> str:
 
 
 def _backup(path: Path, stamp: str) -> None:
+    # 같은 초에 다시 실행해도 기존 백업을 덮어쓰지 않도록 번호를 붙인다.
     target = path.with_name(f"{path.name}.bak-{stamp}")
-    if target.exists():
-        raise FileExistsError(f"백업 파일이 이미 있습니다: {target.name}")
+    counter = 1
+    while target.exists():
+        target = path.with_name(f"{path.name}.bak-{stamp}-{counter}")
+        counter += 1
     shutil.copy2(path, target)
 
 
@@ -138,7 +141,7 @@ def _write(ctx: Context, path: Path, text: str) -> None:
 
 
 def _copy_skills(ctx: Context, report: Report, host: str, skills_dir: Path) -> None:
-    for name, source in ctx.skill_sources(host).items():
+    for name, source in ctx.skill_sources().items():
         target = skills_dir / name / "SKILL.md"
         content = source.read_text(encoding="utf-8")
         if target.is_file() and target.read_text(encoding="utf-8") == content:
@@ -219,7 +222,20 @@ def install_codex(ctx: Context, report: Report) -> None:
                     report.fail("codex", "서버", str(error))
                 else:
                     report.add("codex", "서버", f"등록함 → {config}")
+    if _codex_uses_plugin(codex / "config.toml"):
+        # Codex가 Claude 플러그인(같은 겸용 스킬)을 가져와 쓰면 로컬 사본을 만들지 않는다.
+        report.add("codex", "스킬", f"건너뜀(Codex가 가져온 {PLUGIN} 플러그인 스킬 사용)")
+        return
     _copy_skills(ctx, report, "codex", codex / "skills")
+
+
+def _codex_uses_plugin(config: Path) -> bool:
+    try:
+        plugins = tomllib.loads(_read(config)).get("plugins", {})
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    entry = plugins.get(PLUGIN) if isinstance(plugins, dict) else None
+    return isinstance(entry, dict) and entry.get("enabled", True) is not False
 
 
 def _antigravity_config(home: Path) -> Path:

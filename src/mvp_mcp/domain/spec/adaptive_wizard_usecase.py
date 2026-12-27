@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from secrets import token_urlsafe
 
 from mvp_mcp.core.exceptions import PipelineError
@@ -19,6 +20,7 @@ from .adaptive_wizard_model import (
 )
 from .adaptive_wizard_policy import (
     intake_questions,
+    product_design_question_guidance,
     required_product_design_question_ids,
     validate_design_color_answer,
     validate_design_questions,
@@ -28,8 +30,15 @@ from .design_direction import build_product_design_contract
 from .documentation_model import ChangeType, DocumentationIntake
 from .intake_view import MOBILE_SURFACES, IntakeView, build_intake_view
 from .model import ProjectType, RecommendedDecision, SpecDraft
-from .ports import CandidatePackageWorkspace, Clock, DesignArtifactRenderer
+from .ports import (
+    CandidatePackageWorkspace,
+    Clock,
+    DesignArtifactRenderer,
+    SourcePlanReader,
+)
 from .repository import SpecRepository, TemplateRepository
+from .source_plan_model import SourcePlan, SourcePlanOrigin
+from .source_plan_policy import build_source_plan, references_source_plan
 from .usecase import ScopeMvpUseCase
 
 
@@ -40,9 +49,11 @@ class StartAdaptiveWizardUseCase:
         self,
         runs: AdaptiveWizardRunRepository,
         clock: Clock,
+        source_plans: SourcePlanReader,
     ) -> None:
         self._runs = runs
         self._clock = clock
+        self._source_plans = source_plans
 
     def __call__(
         self,
@@ -51,8 +62,13 @@ class StartAdaptiveWizardUseCase:
         request_key: str,
         write_policy: WritePolicy | None = None,
         suggested_answers: Mapping[str, object] | None = None,
+        source_plan_origin: SourcePlanOrigin = SourcePlanOrigin.NONE,
+        source_plan_path: str = "",
     ) -> AdaptiveWizardRun:
         _validate_project_root(project_root)
+        source_plan = self._load_source_plan(
+            user_request, project_root, source_plan_origin, source_plan_path
+        )
         effective_write_policy = write_policy or WritePolicy.SAFE_AUTO_APPLY
         now = self._clock.now()
         initial = AdaptiveWizardRun(
@@ -62,6 +78,7 @@ class StartAdaptiveWizardUseCase:
             project_root=project_root,
             requested_write_policy=effective_write_policy,
             intake_questions=intake_questions(suggested_answers),
+            source_plan=source_plan,
             created_at=now,
             updated_at=now,
         )
@@ -69,9 +86,38 @@ class StartAdaptiveWizardUseCase:
         _assert_same_start_request(run, initial)
         return run
 
+    def _load_source_plan(
+        self, user_request: str, project_root: str, origin: SourcePlanOrigin, path: str
+    ) -> SourcePlan | None:
+        if origin is SourcePlanOrigin.NONE:
+            if path.strip() or references_source_plan(user_request):
+                raise PipelineError(
+                    "source_plan",
+                    "요청이 기획안·앞선 대화를 가리키거나 길어서 원본 등록이 필요합니다.",
+                    "기획안 파일이 있으면 source_plan_origin='file', 대화·긴 요청문이면 전문을 "
+                    "docs/PRODUCT_PLAN.md에 저장하고 'conversation' 또는 'file'로 "
+                    "source_plan_path와 함께 다시 시작하세요.",
+                )
+            return None
+        if not path.strip():
+            raise PipelineError(
+                "source_plan",
+                "기획안 원본 경로가 비어 있습니다.",
+                "project_root 안의 기획안 경로를 source_plan_path에 넣으세요.",
+            )
+        try:
+            relative, content = self._source_plans.read(project_root, path.strip())
+            return build_source_plan(origin, relative, content)
+        except ValueError as exc:
+            raise PipelineError(
+                "source_plan",
+                str(exc),
+                "기획안을 고친 뒤 같은 요청으로 다시 시작하세요. 내용을 추정해 채우지 마세요.",
+            ) from exc
+
 
 class OpenAdaptiveDesignWizardUseCase:
-    """모델이 만든 3~7개 맞춤 질문 schema를 Run에 한 번만 연다."""
+    """모델이 만든 3~10개 맞춤 질문 schema를 Run에 한 번만 연다."""
 
     def __init__(
         self,
@@ -85,21 +131,13 @@ class OpenAdaptiveDesignWizardUseCase:
         run = _require_run(self._runs, run_id)
         submission = run.intake_submission
         intake_answers: dict[str, object] = dict(submission.answers) if submission else {}
-        try:
-            questions = validate_design_questions(
-                questions,
-                {question.id for question in run.intake_questions},
-                required_product_design_question_ids(
-                    intake_answers, submission.ai_inferred if submission else None
-                ),
-            )
-        except ValueError as exc:
-            raise PipelineError(
-                "adaptive_wizard",
-                f"2차 질문이 서버 계약과 맞지 않습니다: {exc}",
-                "documentation_submit_adaptive_wizard_answers의 design_question_guidance를 "
-                "기준으로 필수 문항을 포함해 다시 여세요.",
-            ) from exc
+        questions = _validated_design_questions(
+            questions,
+            {question.id for question in run.intake_questions},
+            required_product_design_question_ids(
+                intake_answers, submission.ai_inferred if submission else None
+            ),
+        )
         if run.status in {
             AdaptiveRunStatus.DESIGN_SUBMITTED,
             AdaptiveRunStatus.DRAFT_READY,
@@ -170,19 +208,114 @@ class SubmitAdaptiveWizardAnswersUseCase:
             return _record_intake_submission(self._runs, run, submission, self._clock)
         if phase == "design":
             submission = _make_submission(run.design_questions, answers, self._clock)
-            if "design_color_choice" in submission.answers:
-                try:
-                    validate_design_color_answer(submission.answers["design_color_choice"])
-                except ValueError as exc:
-                    raise PipelineError(
-                        "adaptive_wizard", str(exc), "메인 색상을 #RRGGBB로 다시 입력하세요."
-                    ) from exc
+            _check_design_color(submission)
             return _record_design_submission(self._runs, run, submission, self._clock)
         raise PipelineError(
             "adaptive_wizard",
             f"알 수 없는 Wizard 단계입니다: {phase}",
             "phase에는 intake 또는 design만 사용하세요.",
         )
+
+
+@dataclass(frozen=True)
+class AdaptiveWizardPreview:
+    """저장 없이 계산한 1·2차 질문·검증 결과(실제 시작·제출과 같은 규칙)."""
+
+    intake_questions: list[AdaptiveWizardQuestion]
+    intake_submission: AdaptiveWizardSubmission | None = None
+    required_design_question_ids: list[str] = field(default_factory=list)
+    design_question_guidance: list[AdaptiveWizardQuestion] = field(default_factory=list)
+    design_questions: list[AdaptiveWizardQuestion] | None = None
+    design_submission: AdaptiveWizardSubmission | None = None
+
+
+class PreviewAdaptiveWizardUseCase:
+    """Run을 만들거나 저장하지 않고 1·2차 질문과 답을 실제 시작·제출 규칙으로 검증한다.
+
+    Codex는 질문 UI가 Plan 모드에만 있고 Plan 모드에서는 저장 호출을 하지 않으므로, Plan 모드에서
+    이 미리보기로 설문을 끝내고 계획 실행 단계에서 같은 값으로 시작·제출한다.
+    """
+
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+
+    def __call__(
+        self,
+        suggested_answers: Mapping[str, object] | None = None,
+        intake_answers: dict[str, object] | None = None,
+        design_questions: list[AdaptiveWizardQuestion] | None = None,
+        design_answers: dict[str, object] | None = None,
+        write_policy: WritePolicy | None = None,
+    ) -> AdaptiveWizardPreview:
+        if design_answers is not None and design_questions is None:
+            raise PipelineError(
+                "adaptive_wizard",
+                "2차 답은 2차 질문과 함께 검증해야 합니다.",
+                "design_questions와 design_answers를 함께 보내세요.",
+            )
+        if design_questions is not None and intake_answers is None:
+            raise PipelineError(
+                "adaptive_wizard",
+                "2차 질문은 1차 답을 기준으로 검증합니다.",
+                "intake_answers를 함께 보내세요.",
+            )
+        questions = intake_questions(suggested_answers)
+        if intake_answers is None:
+            return AdaptiveWizardPreview(intake_questions=questions)
+
+        intake = _make_submission(questions, intake_answers, self._clock)
+        effective_policy = write_policy or WritePolicy.SAFE_AUTO_APPLY
+        submitted_policy = intake.answers.get("write_policy")
+        if submitted_policy is not None and submitted_policy != effective_policy.value:
+            raise PipelineError(
+                "adaptive_wizard",
+                "최초 요청의 파일 반영 정책과 다른 제출값은 사용할 수 없습니다.",
+                "새 write_policy가 필요하면 새 request_key로 Wizard를 시작하세요.",
+            )
+        answers: dict[str, object] = dict(intake.answers)
+        required = required_product_design_question_ids(answers, intake.ai_inferred)
+        preview = AdaptiveWizardPreview(
+            intake_questions=questions,
+            intake_submission=intake,
+            required_design_question_ids=sorted(required),
+            design_question_guidance=product_design_question_guidance(answers, intake.ai_inferred),
+        )
+        if design_questions is None:
+            return preview
+
+        validated = _validated_design_questions(
+            design_questions, {question.id for question in questions}, required
+        )
+        design = None
+        if design_answers is not None:
+            design = _make_submission(validated, design_answers, self._clock)
+            _check_design_color(design)
+        return replace(preview, design_questions=validated, design_submission=design)
+
+
+def _validated_design_questions(
+    questions: list[AdaptiveWizardQuestion], intake_ids: set[str], required: set[str]
+) -> list[AdaptiveWizardQuestion]:
+    try:
+        return validate_design_questions(questions, intake_ids, required)
+    except ValueError as exc:
+        raise PipelineError(
+            "adaptive_wizard",
+            f"2차 질문이 서버 계약과 맞지 않습니다: {exc}",
+            "documentation_submit_adaptive_wizard_answers의 design_question_guidance를 "
+            "기준으로 필수 문항을 포함해 다시 여세요.",
+        ) from exc
+
+
+def _check_design_color(submission: AdaptiveWizardSubmission) -> None:
+    if "design_color_choice" not in submission.answers:
+        return
+    try:
+        validate_design_color_answer(submission.answers["design_color_choice"])
+    except ValueError as exc:
+        raise PipelineError(
+            "adaptive_wizard", str(exc), "메인 색상을 #RRGGBB로 다시 입력하세요."
+        ) from exc
 
 
 class GetAdaptiveWizardRunUseCase:
@@ -467,6 +600,12 @@ def _assert_same_start_request(existing: AdaptiveWizardRun, requested: AdaptiveW
             "adaptive_wizard",
             "같은 request_key가 다른 요청 또는 프로젝트 경로에 사용됐습니다.",
             "새 작업에는 새 request_key를 사용하세요.",
+        )
+    if existing.source_plan != requested.source_plan:
+        raise PipelineError(
+            "source_plan",
+            "같은 request_key로 시작한 뒤 기획안 원본이 바뀌었습니다.",
+            "바뀐 기획안으로 만들려면 새 request_key로 시작하세요.",
         )
     requested_policy = requested.requested_write_policy
     existing_policy = existing.requested_write_policy or existing.write_policy

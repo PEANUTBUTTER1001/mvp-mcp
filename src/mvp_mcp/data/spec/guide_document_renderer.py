@@ -7,7 +7,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from mvp_mcp.domain.spec.documentation_model import ChangeType, DocumentProfile
-from mvp_mcp.domain.spec.guide_contract import DOCUMENT_CONTRACTS
+from mvp_mcp.domain.spec.guide_contract import (
+    DOCUMENT_CONTRACTS,
+    TECH_STACK_MARKDOWN_HEADER,
+    TECH_STACK_SECTION,
+)
 from mvp_mcp.domain.spec.model import SpecDraft
 
 
@@ -252,7 +256,7 @@ class GuideDocumentRenderer:
             "관련 요구사항과 ASR": f"- ASR-001: 활성 요구사항({', '.join(item.id for item in draft.requirements)})을 단방향 책임 구조로 구현한다.",
             "현재 구조": "신규 구축이면 NOT_APPLICABLE — 기존 구조가 없다. 기존 변경이면 실제 저장소 분석 결과로 이 절을 갱신한다.",
             "변경 후 구조": "기술 선택과 디렉터리 경로의 SSOT는 아래 두 섹션이다. 기존 저장소의 실제 구조는 조사 근거가 있을 때만 KEEP/MODIFY로 확정한다.",
-            "기술 스택": self._technology_stack_table(draft),
+            TECH_STACK_SECTION: self._technology_stack_table(draft),
             "디렉터리 구조": self._directory_structure_tree(draft),
             "C4 모델": "```text\n사용자 → UI/Interface Adapter → Application Use Case → Domain → Storage/External Port\n```\nC1·C2와 핵심 컴포넌트 책임까지만 표현한다.",
             "컴포넌트 책임": "| 컴포넌트 | 책임 | 비책임 | 관련 요구사항 |\n|---|---|---|---|\n"
@@ -333,10 +337,7 @@ class GuideDocumentRenderer:
             rows.append(
                 "| 구현 기술 | 미정 | 기술 선택 | UNRESOLVED | Wizard 또는 저장소 조사로 확정 필요 |"
             )
-        return (
-            "| 분류 | 기술·버전 | 역할 | 근거 상태 | 결정·근거 |\n"
-            "|---|---|---|---|---|\n" + "\n".join(rows)
-        )
+        return "\n".join((TECH_STACK_MARKDOWN_HEADER, *rows))
 
     @staticmethod
     def _directory_structure_tree(draft: SpecDraft) -> str:

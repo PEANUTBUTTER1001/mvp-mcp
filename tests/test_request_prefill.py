@@ -145,6 +145,7 @@ def test_mcp_start_returns_summary_and_accepts_answers_without_prefilled(
                 "documentation_start_adaptive_wizard",
                 {
                     "phase": "intake",
+                    "source_plan_origin": "none",
                     "user_request": "안드로이드 날씨앱 만들거야",
                     "project_root": str(tmp_path),
                     "request_key": "prefill-request-0001",

@@ -15,6 +15,7 @@ from mvp_mcp.core.logging import configure_logging
 from mvp_mcp.data.spec.candidate_package_repository import CandidatePackageRepository
 from mvp_mcp.data.spec.project_root_text_file import ProjectRootTextFileImpl
 from mvp_mcp.data.spec.repository_document_exporter import RepositoryDocumentExporter
+from mvp_mcp.data.spec.source_plan_file_reader import SourcePlanFileReader
 from mvp_mcp.data.spec.spec_repository_impl import InMemorySpecRepository
 from mvp_mcp.data.spec.sqlite_adaptive_wizard_run_repository import (
     SqliteAdaptiveWizardRunRepository,
@@ -25,13 +26,16 @@ from mvp_mcp.domain.spec.adaptive_wizard_usecase import (
     CreateAdaptiveWizardDraftUseCase,
     GetAdaptiveWizardRunUseCase,
     OpenAdaptiveDesignWizardUseCase,
+    PreviewAdaptiveWizardUseCase,
     StartAdaptiveWizardUseCase,
     SubmitAdaptiveWizardAnswersUseCase,
 )
 from mvp_mcp.domain.spec.candidate_file_usecase import WriteCandidateFileUseCase
 from mvp_mcp.domain.spec.candidate_lifecycle_usecase import (
+    GetSourceCoverageUseCase,
     RecordCandidateReleaseUseCase,
     RecordCandidateTestRunUseCase,
+    RecordSourceCoverageUseCase,
     UpdateCandidateArchitectureUseCase,
     UpdateCandidateDeliveryUseCase,
     UpdateCandidateRequirementsUseCase,
@@ -64,6 +68,9 @@ from mvp_mcp.presentation.tools.documentation_apply_package import (
 from mvp_mcp.presentation.tools.documentation_package_status import (
     register_documentation_package_status_tool,
 )
+from mvp_mcp.presentation.tools.documentation_preview_adaptive_wizard import (
+    register_documentation_preview_adaptive_wizard_tool,
+)
 from mvp_mcp.presentation.tools.documentation_preview_package import (
     register_documentation_preview_package_tool,
 )
@@ -72,6 +79,12 @@ from mvp_mcp.presentation.tools.documentation_record_candidate_release import (
 )
 from mvp_mcp.presentation.tools.documentation_record_candidate_test_run import (
     register_documentation_record_candidate_test_run_tool,
+)
+from mvp_mcp.presentation.tools.documentation_record_source_coverage import (
+    register_documentation_record_source_coverage_tool,
+)
+from mvp_mcp.presentation.tools.documentation_source_coverage import (
+    register_documentation_source_coverage_tool,
 )
 from mvp_mcp.presentation.tools.documentation_start_adaptive_wizard import (
     register_documentation_start_adaptive_wizard_tool,
@@ -130,9 +143,10 @@ def build() -> FastMCP:
     draft_uc = GetDraftUseCase(spec_repo)
     types_uc = ListProjectTypesUseCase(template_repo)
     template_uc = GetTemplateUseCase(template_repo)
-    adaptive_start_uc = StartAdaptiveWizardUseCase(adaptive_run_repo, clock)
+    adaptive_start_uc = StartAdaptiveWizardUseCase(adaptive_run_repo, clock, SourcePlanFileReader())
     adaptive_design_uc = OpenAdaptiveDesignWizardUseCase(adaptive_run_repo, clock)
     adaptive_submit_uc = SubmitAdaptiveWizardAnswersUseCase(adaptive_run_repo, clock)
+    adaptive_preview_uc = PreviewAdaptiveWizardUseCase(clock)
     adaptive_draft_uc = CreateAdaptiveWizardDraftUseCase(
         adaptive_run_repo,
         spec_repo,
@@ -178,6 +192,10 @@ def build() -> FastMCP:
     candidate_release_uc = RecordCandidateReleaseUseCase(
         adaptive_run_repo, candidate_package_repo, clock
     )
+    source_coverage_uc = GetSourceCoverageUseCase(adaptive_run_repo, candidate_package_repo)
+    source_coverage_record_uc = RecordSourceCoverageUseCase(
+        adaptive_run_repo, candidate_package_repo, clock
+    )
     implementation_next_uc = GetNextImplementationTaskUseCase(adaptive_run_repo)
     implementation_context_uc = GetImplementationTaskContextUseCase(adaptive_run_repo)
     implementation_trace_uc = GetImplementationTraceUseCase(adaptive_run_repo)
@@ -197,6 +215,7 @@ def build() -> FastMCP:
     register_documentation_submit_adaptive_wizard_answers_tool(
         mcp, adaptive_submit_uc, adaptive_draft_uc
     )
+    register_documentation_preview_adaptive_wizard_tool(mcp, adaptive_preview_uc)
     register_documentation_wizard_run_status_tool(mcp, adaptive_run_status_uc)
     register_documentation_validate_package_tool(mcp, candidate_validate_uc)
     register_documentation_preview_package_tool(mcp, candidate_preview_uc)
@@ -208,6 +227,8 @@ def build() -> FastMCP:
     register_documentation_update_candidate_delivery_tool(mcp, candidate_delivery_uc)
     register_documentation_record_candidate_test_run_tool(mcp, candidate_test_run_uc)
     register_documentation_record_candidate_release_tool(mcp, candidate_release_uc)
+    register_documentation_source_coverage_tool(mcp, source_coverage_uc)
+    register_documentation_record_source_coverage_tool(mcp, source_coverage_record_uc)
     register_implementation_next_task_tool(mcp, implementation_next_uc)
     register_implementation_task_context_tool(mcp, implementation_context_uc)
     register_implementation_record_evidence_tool(mcp, implementation_evidence_uc)

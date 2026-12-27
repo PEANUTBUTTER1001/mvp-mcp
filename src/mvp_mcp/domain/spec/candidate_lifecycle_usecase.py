@@ -36,6 +36,13 @@ from .model import (
     VerificationStatus,
 )
 from .ports import CandidatePackageWorkspace, Clock
+from .source_plan_model import (
+    SourceCoverage,
+    SourceCoverageEntry,
+    SourceCoverageItemStatus,
+    SourceCoverageResult,
+)
+from .source_plan_policy import disposition_counts, evaluate_source_coverage
 
 _PACKAGE_STATUSES = {
     AdaptiveRunStatus.DRAFT_READY,
@@ -320,6 +327,66 @@ class RecordCandidateReleaseUseCase:
             )
 
 
+class RecordSourceCoverageUseCase:
+    """기획안 원본 항목의 처리 결과를 기록하고 이전 검증을 무효화한다."""
+
+    def __init__(
+        self,
+        runs: AdaptiveWizardRunRepository,
+        candidates: CandidatePackageWorkspace,
+        clock: Clock,
+    ) -> None:
+        self._runs = runs
+        self._candidates = candidates
+        self._clock = clock
+
+    def __call__(
+        self, run_id: str, expected_run_version: int, entries: list[SourceCoverageEntry]
+    ) -> SourceCoverageResult:
+        _require_mutable_run(self._runs, run_id)
+        with self._candidates.exclusive(run_id):
+            run = _require_source_run(self._runs, run_id)
+            _assert_version(run, expected_run_version)
+            coverage = {**run.source_coverage, **_expanded_coverage(run, entries)}
+            if coverage != run.source_coverage:
+                run = self._runs.save(
+                    run.model_copy(
+                        update={
+                            **_reopened_fields(run, self._clock),
+                            "source_coverage": coverage,
+                        }
+                    ),
+                    expected_version=run.version,
+                )
+            return _source_coverage_result(self._candidates, run, 0, 50, unresolved_only=True)
+
+
+class GetSourceCoverageUseCase:
+    """원본 항목과 처리 상태를 현재 후보 본문 기준으로 나눠 조회한다."""
+
+    def __init__(
+        self, runs: AdaptiveWizardRunRepository, candidates: CandidatePackageWorkspace
+    ) -> None:
+        self._runs = runs
+        self._candidates = candidates
+
+    def __call__(
+        self, run_id: str, offset: int = 0, limit: int = 100, unresolved_only: bool = True
+    ) -> SourceCoverageResult:
+        if offset < 0 or not 1 <= limit <= 200:
+            raise PipelineError(
+                "source_plan",
+                "offset은 0 이상, limit은 1~200이어야 합니다.",
+                "next_offset을 그대로 사용하세요.",
+            )
+        _require_mutable_run(self._runs, run_id)
+        with self._candidates.exclusive(run_id):
+            run = _require_source_run(self._runs, run_id)
+            return _source_coverage_result(
+                self._candidates, run, offset, limit, unresolved_only=unresolved_only
+            )
+
+
 def _require_mutable_run(runs: AdaptiveWizardRunRepository, run_id: str) -> AdaptiveWizardRun:
     run = runs.find_by_id(run_id)
     if run is None:
@@ -350,6 +417,80 @@ def _assert_version(run: AdaptiveWizardRun, expected_run_version: int) -> None:
             "Run version이 최신 상태와 다릅니다.",
             "documentation_package_status에서 최신 run_version을 읽은 뒤 재시도하세요.",
         )
+
+
+def _require_source_run(runs: AdaptiveWizardRunRepository, run_id: str) -> AdaptiveWizardRun:
+    run = _require_mutable_run(runs, run_id)
+    if run.source_plan is None:
+        raise PipelineError(
+            "source_plan",
+            "이 Run은 기획안 원본 없이 시작했습니다.",
+            "기획안이 있다면 source_plan_origin·source_plan_path와 새 request_key로 "
+            "다시 시작하세요.",
+        )
+    return run
+
+
+def _expanded_coverage(
+    run: AdaptiveWizardRun, entries: list[SourceCoverageEntry]
+) -> dict[str, SourceCoverage]:
+    assert run.source_plan is not None
+    known = {item.id for item in run.source_plan.items}
+    ids = [source_id for entry in entries for source_id in entry.source_ids]
+    unknown = sorted(set(ids) - known)
+    duplicated = sorted({source_id for source_id in ids if ids.count(source_id) > 1})
+    if not ids or unknown or duplicated:
+        raise PipelineError(
+            "source_plan",
+            (
+                "원본에 없는 ID: " + ", ".join(unknown)
+                if unknown
+                else "한 호출에 중복된 ID: " + ", ".join(duplicated) if duplicated else "기록 없음"
+            ),
+            "documentation_source_coverage가 반환한 ID를 항목마다 한 번씩 보내세요.",
+        )
+    return {
+        source_id: SourceCoverage(
+            disposition=entry.disposition,
+            locations=entry.locations,
+            reason=entry.reason.strip(),
+        )
+        for entry in entries
+        for source_id in entry.source_ids
+    }
+
+
+def _source_coverage_result(
+    candidates: CandidatePackageWorkspace,
+    run: AdaptiveWizardRun,
+    offset: int,
+    limit: int,
+    *,
+    unresolved_only: bool,
+) -> SourceCoverageResult:
+    assert run.source_plan is not None and run.candidate_root is not None
+    files = candidates.read(run.id, run.candidate_root).files
+    statuses = evaluate_source_coverage(run.source_plan, run.source_coverage, files)
+    unresolved: list[SourceCoverageItemStatus] = [item for item in statuses if item.problem]
+    listed = unresolved if unresolved_only else statuses
+    end = offset + limit
+    return SourceCoverageResult(
+        run_id=run.id,
+        run_version=run.version,
+        source_path=run.source_plan.path,
+        total_count=len(statuses),
+        unresolved_count=len(unresolved),
+        disposition_counts=disposition_counts(statuses),
+        items=listed[offset:end],
+        next_offset=end if end < len(listed) else None,
+        next_action=(
+            "남은 항목을 후보 문서에 반영하고 실제 위치를 기록하세요. 원문과 다르게 정했으면 "
+            "변경, 옮기지 않으면 보류·제외와 사유를 기록합니다."
+            if unresolved
+            else "모든 항목을 처리했습니다. documentation_package_status → "
+            "documentation_validate_package → documentation_preview_package로 진행하세요."
+        ),
+    )
 
 
 def _updated_requirements(
@@ -539,37 +680,12 @@ def _persist_mutation(
     release_id: str | None = None,
 ) -> CandidateLifecycleMutationResult:
     baseline_revision = _current_candidate_revision(candidates, run)
-    history = list(run.applied_candidate_cycles)
-    if run.status is AdaptiveRunStatus.APPLIED:
-        assert run.candidate_revision is not None
-        assert run.preview_id is not None
-        assert run.preview_manifest_sha256 is not None
-        history.append(
-            AppliedCandidateCycle(
-                lifecycle_revision=run.candidate_lifecycle.lifecycle_revision,
-                candidate_revision=run.candidate_revision,
-                preview_id=run.preview_id,
-                manifest_sha256=run.preview_manifest_sha256,
-                applied_outputs=list(run.applied_outputs),
-                applied_at=run.updated_at,
-            )
-        )
     updated = run.model_copy(
         update={
-            "status": AdaptiveRunStatus.DRAFT_READY,
+            **_reopened_fields(run, clock),
             "candidate_lifecycle": lifecycle,
             "candidate_sync_required": True,
             "candidate_sync_base_revision": baseline_revision,
-            "candidate_revision": None,
-            "candidate_profile": None,
-            "preview_id": None,
-            "preview_manifest_sha256": None,
-            "preview_candidate_revision": None,
-            "preview_conflicts": [],
-            "applied_outputs": [],
-            "applied_candidate_cycles": history,
-            "version": run.version + 1,
-            "updated_at": clock.now(),
         }
     )
     saved = runs.save(updated, expected_version=run.version)
@@ -591,6 +707,39 @@ def _persist_mutation(
             "documentation_validate_package를 호출하세요."
         ),
     )
+
+
+def _reopened_fields(run: AdaptiveWizardRun, clock: Clock) -> dict[str, object]:
+    """적용 이력을 보존하고 이전 검증·preview 결속을 무효화하는 공통 변경값."""
+
+    history = list(run.applied_candidate_cycles)
+    if run.status is AdaptiveRunStatus.APPLIED:
+        assert run.candidate_revision is not None
+        assert run.preview_id is not None
+        assert run.preview_manifest_sha256 is not None
+        history.append(
+            AppliedCandidateCycle(
+                lifecycle_revision=run.candidate_lifecycle.lifecycle_revision,
+                candidate_revision=run.candidate_revision,
+                preview_id=run.preview_id,
+                manifest_sha256=run.preview_manifest_sha256,
+                applied_outputs=list(run.applied_outputs),
+                applied_at=run.updated_at,
+            )
+        )
+    return {
+        "status": AdaptiveRunStatus.DRAFT_READY,
+        "candidate_revision": None,
+        "candidate_profile": None,
+        "preview_id": None,
+        "preview_manifest_sha256": None,
+        "preview_candidate_revision": None,
+        "preview_conflicts": [],
+        "applied_outputs": [],
+        "applied_candidate_cycles": history,
+        "version": run.version + 1,
+        "updated_at": clock.now(),
+    }
 
 
 def _current_candidate_revision(

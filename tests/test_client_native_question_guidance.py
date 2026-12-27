@@ -38,6 +38,39 @@ def test_native_question_guidance_keeps_choice_other_and_batch_contracts() -> No
             assert required in content, f"{required} 안내 누락: {relative}"
 
 
+def test_plugin_skill_serves_claude_codex_and_antigravity() -> None:
+    # Codex는 Claude 플러그인을 자동으로 가져오고, 설치 스크립트도 이 한 벌을 복사한다.
+    content = (_ROOT / _CLAUDE_SKILL).read_text(encoding="utf-8")
+
+    for tool in ("AskUserQuestion", "request_user_input", "ask_question"):
+        assert tool in content, f"겸용 스킬에 질문 도구 누락: {tool}"
+    for contract in (
+        "/plan",
+        "Shift+Tab",
+        "스킬은 모드를 전환할 수 없다",
+        "PLEASE IMPLEMENT THIS PLAN",
+    ):
+        assert contract in content
+    assert "# mvp-mcp 문서 패키지 생성 — Claude Code·Codex·Antigravity 겸용" in content
+    assert "$mvpmcpprototype" in content
+
+
+def test_codex_plan_mode_surveys_with_preview_and_saves_on_plan_execution() -> None:
+    from mvp_mcp.presentation.prompts.workflow import SERVER_INSTRUCTIONS, WORKFLOW_INSTRUCTIONS
+
+    content = (_ROOT / _CLAUDE_SKILL).read_text(encoding="utf-8")
+    for contract in (
+        "## Codex: Plan 모드 설문 → 계획 실행 저장",
+        "documentation_preview_adaptive_wizard",
+        "JSON 블록 하나",
+        "새 질문을 하지 말고 중단",
+        "문서 패키지를 저장하라는 승인으로만",
+    ):
+        assert contract in content, f"Codex Plan 경로 안내 누락: {contract}"
+    for text in (SERVER_INSTRUCTIONS, WORKFLOW_INSTRUCTIONS):
+        assert "documentation_preview_adaptive_wizard" in text
+
+
 def test_codex_guidance_requires_plan_before_starting_a_run() -> None:
     content = (_ROOT / "integrations/codex/SKILL.md").read_text(encoding="utf-8")
 
@@ -151,3 +184,84 @@ def test_client_guidance_skips_questions_fixed_by_request() -> None:
     for text in (SERVER_INSTRUCTIONS, WORKFLOW_INSTRUCTIONS):
         assert "from_request=true" in text
         assert "prefilled_summary" in text
+
+
+def test_candidate_technology_stack_guidance_uses_shared_server_contract() -> None:
+    for relative in (
+        "integrations/codex/SKILL.md",
+        _CLAUDE_SKILL,
+        "integrations/antigravity/SKILL.md",
+    ):
+        content = (_ROOT / relative).read_text(encoding="utf-8")
+        for guidance in (
+            "technology_stack_table",
+            "documentation_wizard_run_status(run_id)",
+            "markdown_header",
+            "allowed_evidence_statuses",
+            "issues",
+            "같은 Run에서 해당 파일만",
+            "이전 서버의 응답에 필드가 없어도",
+        ):
+            assert guidance in content, relative
+        assert "| 분류 | 기술·버전 |" not in content
+
+
+def test_skills_share_one_planning_source_contract() -> None:
+    heading = "## 기획안 원본 확정과 대조\n"
+    sections = []
+    for relative in (
+        "integrations/codex/SKILL.md",
+        _CLAUDE_SKILL,
+        "integrations/antigravity/SKILL.md",
+    ):
+        content = (_ROOT / relative).read_text(encoding="utf-8")
+        assert content.count(heading) == 1, relative
+        assert "1a. **기획안 원본 확정:**" in content, relative
+        sections.append(content.split(heading, 1)[1].split("\n## ", 1)[0].strip())
+
+    assert len(set(sections)) == 1, "세 스킬의 기획안 절이 서로 다름"
+    for contract in (
+        "새로 만들거나 확인 질문을 하지 않고 그 파일을 원본으로 쓴다",
+        "docs/PRODUCT_PLAN.md",
+        "덮어쓰지 않고",
+        "**1회만** 묻는다",
+        "처음부터 끝까지 다시 읽는다",
+        "`user_request`에는 요청 요지와 원본 파일 경로",
+        "`## 대화 확인 목록`",
+        "사용자 발언을 처음부터 순서대로 한 행씩",
+        "source_plan_origin",
+        "documentation_source_coverage",
+        "documentation_record_source_coverage",
+        "먼저 후보 문서를 보완한다",
+        "`unresolved_count`가 0일 때만",
+    ):
+        assert contract in sections[0], f"기획안 원본 계약 누락: {contract}"
+
+
+def test_codex_plan_mode_carries_full_planning_source_to_execution() -> None:
+    content = (_ROOT / _CLAUDE_SKILL).read_text(encoding="utf-8")
+    codex = content.split("## Codex: Plan 모드 설문 → 계획 실행 저장\n", 1)[1]
+    plan, execution = codex.split("2. **계획 실행(기본 모드, 질문 없음)**", 1)
+
+    assert "`기획안 원문` 절" in plan and "요약 금지" in plan
+    assert "`source_plan_origin`, `source_plan_path`" in plan
+    assert execution.index("먼저 그 경로에 그대로 저장") < execution.index(
+        "documentation_start_adaptive_wizard"
+    )
+
+
+def test_server_guidance_requires_planning_source_and_coverage_check() -> None:
+    from mvp_mcp.presentation.prompts.workflow import SERVER_INSTRUCTIONS, WORKFLOW_INSTRUCTIONS
+
+    for text in (SERVER_INSTRUCTIONS, WORKFLOW_INSTRUCTIONS):
+        for contract in (
+            "기획안 원본",
+            "새로 만들지",
+            "docs/PRODUCT_PLAN.md",
+            "1회만 확인",
+            "대화 확인 목록",
+            "source_plan_origin",
+            "documentation_record_source_coverage",
+            "서버가 검증·반영을 거부",
+        ):
+            assert contract in text, f"서버 기획안 안내 누락: {contract}"

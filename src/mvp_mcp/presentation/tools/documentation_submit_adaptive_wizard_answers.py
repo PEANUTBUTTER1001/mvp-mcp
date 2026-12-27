@@ -96,7 +96,17 @@ def register_documentation_submit_adaptive_wizard_answers_tool(
                     "next_action": "write_candidate_package",
                     "next_instruction": (
                         "2차 답변까지 수집됐습니다. candidate_root 안에만 UTF-8 후보 문서를 "
-                        "작성한 뒤 "
+                        "작성하세요. ARCHITECTURE.md의 기술 스택 표에는 "
+                        "technology_stack_table의 헤더와 허용 근거 상태를 사용하세요. "
+                        + (
+                            f"작성 전에 기획안 원본({run.source_plan.path})을 끝까지 다시 읽고, "
+                            "작성 후 documentation_source_coverage의 모든 항목을 "
+                            "documentation_record_source_coverage로 기록하세요. 빠진 항목이 "
+                            "있으면 검증을 통과할 수 없습니다. "
+                            if run.source_plan is not None
+                            else ""
+                        )
+                        + "작성한 뒤 "
                         "documentation_package_status → documentation_validate_package → "
                         "documentation_preview_package 순서로 진행하세요."
                     ),

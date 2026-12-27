@@ -7,13 +7,21 @@ import json
 import re
 
 from .candidate_file_model import CandidateFileMetadata
+from .candidate_lifecycle_model import CandidateLifecycle
 from .candidate_package_model import (
     CandidatePackageInspection,
     CandidatePackageSource,
     CandidatePackageValidationResult,
 )
 from .documentation_model import DocumentProfile, RenderedDocumentationPackage
-from .guide_contract import DOCUMENT_CONTRACTS
+from .guide_contract import (
+    ARCHITECTURE_PATH,
+    DOCUMENT_CONTRACTS,
+    TECH_STACK_EVIDENCE_STATUSES,
+    TECH_STACK_HEADERS,
+    TECH_STACK_MARKDOWN_HEADER,
+    TECH_STACK_SECTION,
+)
 from .palette import contrast_ratio, normalize_hex
 
 _COMMON_DOCUMENTS = {"REQUIREMENTS.md", "ARCHITECTURE.md", "AGENTS.md"}
@@ -31,8 +39,6 @@ _ALLOWED_AUXILIARY_PATHS = {
     "docs/MVPDESIGN.md",
     "docs/design-tokens.json",
 }
-_TECH_STACK_HEADERS = ("분류", "기술·버전", "역할", "근거 상태", "결정·근거")
-_EVIDENCE_STATUSES = {"CONFIRMED", "DETECTED", "RECOMMENDED", "UNRESOLVED"}
 _DIRECTORY_ACTIONS = {"KEEP", "NEW", "MODIFY", "REMOVE", "OPTIONAL"}
 _DESIGN_CORE_SECTIONS = (
     "디자인 결정 요약",
@@ -154,6 +160,34 @@ def inspect_candidate_package(
             for path, content in sorted(source.files.items())
         ],
     )
+
+
+def missing_lifecycle_ids(lifecycle: CandidateLifecycle, files: dict[str, str]) -> list[str]:
+    """서버에 등록한 요구사항·TASK·TEST가 담당 문서에 실제로 적혔는지 확인한다."""
+
+    issues = []
+    for label, ids, paths in (
+        ("요구사항", [item.id for item in lifecycle.requirements], ("docs/REQUIREMENTS.md",)),
+        (
+            "TASK",
+            [item.id for item in lifecycle.tasks],
+            ("docs/IMPLEMENTATION_PLAN.md", "docs/DELIVERY_CHECKLIST.md"),
+        ),
+        (
+            "TEST",
+            [item.id for item in lifecycle.test_cases],
+            ("docs/TEST_PLAN.md", "docs/DELIVERY_CHECKLIST.md"),
+        ),
+    ):
+        content = "\n".join(files.get(path, "") for path in paths)
+        missing = [
+            item
+            for item in ids
+            if not re.search(rf"(?<![A-Za-z0-9-]){re.escape(item)}(?![A-Za-z0-9-])", content)
+        ]
+        if missing:
+            issues.append(f"등록된 {label}이 문서에 없습니다: " + ", ".join(missing))
+    return issues
 
 
 def candidate_revision(files: dict[str, str]) -> str:
@@ -451,7 +485,7 @@ def _validate_theme_contrast(theme: str, values: dict[object, object], issues: l
 
 
 def _validate_architecture_ssot(content: str, issues: list[str]) -> None:
-    _validate_technology_stack(_section_body(content, "기술 스택"), issues)
+    _validate_technology_stack(_section_body(content, TECH_STACK_SECTION), issues)
     _validate_directory_structure(_section_body(content, "디렉터리 구조"), issues)
 
 
@@ -459,16 +493,17 @@ def _validate_technology_stack(section: str | None, issues: list[str]) -> None:
     if section is None:
         return
     table_lines = section.splitlines()
+    expected_headers = list(TECH_STACK_HEADERS)
     header_index = next(
-        (
-            index
-            for index, line in enumerate(table_lines)
-            if _table_cells(line) == list(_TECH_STACK_HEADERS)
-        ),
+        (index for index, line in enumerate(table_lines) if _table_cells(line) == expected_headers),
         None,
     )
     if header_index is None:
-        issues.append("ARCHITECTURE.md의 기술 스택에는 표준 5열 Markdown 표가 필요합니다.")
+        issues.append(
+            f"{ARCHITECTURE_PATH}의 `## {TECH_STACK_SECTION}`에는 표준 "
+            f"{len(TECH_STACK_HEADERS)}열 Markdown 표가 필요합니다. "
+            f"다음 두 줄을 그대로 사용하세요.\n\n{TECH_STACK_MARKDOWN_HEADER}"
+        )
         return
 
     data_rows: list[list[str]] = []
@@ -485,10 +520,10 @@ def _validate_technology_stack(section: str | None, issues: list[str]) -> None:
         issues.append("ARCHITECTURE.md의 기술 스택 표에는 하나 이상의 기술 행이 필요합니다.")
         return
     for row in data_rows:
-        if len(row) != len(_TECH_STACK_HEADERS) or any(not cell for cell in row):
+        if len(row) != len(TECH_STACK_HEADERS) or any(not cell for cell in row):
             issues.append("ARCHITECTURE.md의 기술 스택 표 행은 비어 있지 않은 5열이어야 합니다.")
             continue
-        if row[3] not in _EVIDENCE_STATUSES:
+        if row[3] not in TECH_STACK_EVIDENCE_STATUSES:
             issues.append("ARCHITECTURE.md의 기술 스택 근거 상태가 허용되지 않습니다: " + row[3])
 
 

@@ -1,6 +1,6 @@
 ---
 name: mvpmcpprototype
-description: mvp-mcp가 만든 문서(.mvpmcp/<run>/docs/*.md)를 방안으로 삼아 완성도 있는 단일 HTML 프로토타입을 만든다. 문서 생성이 끝난 뒤 사용자가 /mvpmcp:mvpmcpprototype로 명시 호출할 때 사용한다.
+description: mvp-mcp가 만든 문서(.mvpmcp/<run>/docs/*.md)를 방안으로 삼아 완성도 있는 단일 HTML 프로토타입을 만든다. 문서 생성이 끝난 뒤 사용자가 /mvpmcp:mvpmcpprototype(Codex·Antigravity는 $mvpmcpprototype)로 명시 호출할 때 사용한다.
 argument-hint: "[문서 폴더 또는 파일 경로]"
 disable-model-invocation: true
 ---
@@ -11,7 +11,8 @@ disable-model-invocation: true
 
 - 인자로 문서 경로(폴더 또는 파일)를 주면 그것을 방안으로 쓴다. 반영 전 후보(generate_only·manual_apply)는 후보 폴더 경로를 인자로 받는다.
 - 인자가 없으면 작업공간 `.mvpmcp/*/docs/` 중 가장 최근에 수정된 폴더의 `*.md` 전체를 방안으로 쓰고, 어떤 폴더를 썼는지 완료 보고에 적는다.
-- 둘 다 없으면 "먼저 `/mvpmcp:mvpmcp`로 문서를 만드세요"라고 보고하고 멈춘다.
+- 둘 다 없으면 "먼저 `mvpmcp` 스킬(Claude Code `/mvpmcp:mvpmcp`, Codex·Antigravity `$mvpmcp`)로 문서를
+  만드세요"라고 보고하고 멈춘다.
 - 이전 Run에 남은 `MVPDESIGN.md`·`design-tokens.json`·`prototype/`은 방안으로 쓰지 않는다. 화면·기능 근거는 REQUIREMENTS·ARCHITECTURE 등 문서에서 얻는다.
 - mvp-mcp 도구를 호출하지 않고 `.mvpmcp/` 아래에 쓰지 않는다. 저장 위치는 아래 작업 절차 3을 따른다.
 

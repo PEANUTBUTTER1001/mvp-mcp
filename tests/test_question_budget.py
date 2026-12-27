@@ -18,6 +18,7 @@ import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from mvp_mcp.core.exceptions import PipelineError
+from mvp_mcp.data.spec.source_plan_file_reader import SourcePlanFileReader
 from mvp_mcp.data.spec.sqlite_adaptive_wizard_run_repository import (
     SqliteAdaptiveWizardRunRepository,
 )
@@ -203,7 +204,7 @@ def test_mcp_app_surface_is_removed(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         async with create_connected_server_and_client_session(build()) as client:
             tools = (await client.list_tools()).tools
             resources = (await client.list_resources()).resources
-            assert len(tools) == 17
+            assert len(tools) == 20
             assert "documentation_save_wizard_draft" not in {tool.name for tool in tools}
             assert all(not (tool.meta or {}).get("ui") for tool in tools)
             assert not [item for item in resources if str(item.uri).startswith("ui://")]
@@ -215,7 +216,9 @@ def test_mcp_app_surface_is_removed(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 def test_legacy_run_with_answer_drafts_still_loads(tmp_path: Path) -> None:
     runs = SqliteAdaptiveWizardRunRepository(tmp_path / "adaptive-runs.sqlite3")
-    run = StartAdaptiveWizardUseCase(runs, _Clock())("날씨 앱", "C:/work/weather", "legacy-0001")
+    run = StartAdaptiveWizardUseCase(runs, _Clock(), SourcePlanFileReader())(
+        "날씨 앱", "C:/work/weather", "legacy-0001"
+    )
     legacy = {**run.model_dump(mode="json"), "answer_drafts": {"intake": {"work_type": "bug_fix"}}}
     restored = AdaptiveWizardRun.model_validate(legacy)
     assert restored.id == run.id
@@ -256,7 +259,9 @@ def test_string_and_free_text_answers_are_accepted_as_choices_or_other() -> None
 
 def test_invalid_answers_return_actionable_error_and_keep_run_open(tmp_path: Path) -> None:
     runs = SqliteAdaptiveWizardRunRepository(tmp_path / "adaptive-runs.sqlite3")
-    run = StartAdaptiveWizardUseCase(runs, _Clock())("날씨 앱", "C:/work/weather", "format-0001")
+    run = StartAdaptiveWizardUseCase(runs, _Clock(), SourcePlanFileReader())(
+        "날씨 앱", "C:/work/weather", "format-0001"
+    )
     submit = SubmitAdaptiveWizardAnswersUseCase(runs, _Clock())
     # work_type은 기타 입력을 허용하지 않으므로 선택지 밖 값은 저장하지 않고 고칠 방법을 안내한다.
     with pytest.raises(PipelineError, match="답변 형식") as caught:

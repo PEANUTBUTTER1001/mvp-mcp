@@ -14,8 +14,15 @@ from .candidate_package_model import (
     CandidatePackageValidationResult,
     package_from_inspection,
 )
-from .candidate_package_policy import inspect_candidate_package
+from .candidate_package_policy import inspect_candidate_package, missing_lifecycle_ids
 from .ports import CandidatePackageWorkspace, Clock, RepositoryDocumentationExporter
+from .source_plan_policy import (
+    SOURCE_COVERAGE_PATH,
+    evaluate_source_coverage,
+    render_source_coverage,
+    source_coverage_issues,
+    source_coverage_warnings,
+)
 
 _PACKAGE_STATUSES = {
     AdaptiveRunStatus.DRAFT_READY,
@@ -471,10 +478,48 @@ def _inspect(
     candidates: CandidatePackageWorkspace, run: AdaptiveWizardRun
 ) -> CandidatePackageInspection:
     assert run.candidate_root is not None
-    return inspect_candidate_package(
-        candidates.read(run.id, run.candidate_root),
-        run_id=run.id,
-        run_version=run.version,
+    source = candidates.read(run.id, run.candidate_root)
+    inspection = inspect_candidate_package(source, run_id=run.id, run_version=run.version)
+    issues = missing_lifecycle_ids(run.candidate_lifecycle, source.files)
+    coverage_document: dict[str, str] = {}
+    warnings: list[str] = []
+    if run.source_plan is not None:
+        statuses = evaluate_source_coverage(run.source_plan, run.source_coverage, source.files)
+        issues.extend(source_coverage_issues(run.source_plan, statuses))
+        warnings = source_coverage_warnings(statuses)
+        coverage_document = {
+            SOURCE_COVERAGE_PATH: render_source_coverage(run.source_plan, statuses)
+        }
+    validation = inspection.validation
+    package = inspection.package
+    if issues:
+        return inspection.model_copy(
+            update={
+                "validation": validation.model_copy(
+                    update={
+                        "valid": False,
+                        "issues": [*validation.issues, *issues],
+                        "warnings": [*validation.warnings, *warnings],
+                        "next_action": (
+                            "누락된 내용을 candidate 문서와 기획안 처리 기록에 보완한 뒤 "
+                            "documentation_package_status로 다시 확인하세요."
+                        ),
+                    }
+                ),
+                "package": None,
+            }
+        )
+    return inspection.model_copy(
+        update={
+            "validation": validation.model_copy(
+                update={"warnings": [*validation.warnings, *warnings]}
+            ),
+            "package": (
+                package.model_copy(update={"files": {**package.files, **coverage_document}})
+                if package is not None
+                else None
+            ),
+        }
     )
 
 

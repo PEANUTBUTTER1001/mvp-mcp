@@ -30,11 +30,14 @@ CANONICAL_DOCUMENTATION_TOOLS = {
     "documentation_apply_package",
     "documentation_package_status",
     "documentation_write_candidate_file",
+    "documentation_preview_adaptive_wizard",
     "documentation_update_candidate_requirements",
     "documentation_update_candidate_architecture",
     "documentation_update_candidate_delivery",
     "documentation_record_candidate_test_run",
     "documentation_record_candidate_release",
+    "documentation_source_coverage",
+    "documentation_record_source_coverage",
 }
 
 # Run-scoped candidate lifecycle로 대체되어 이번 breaking release에서 제거한 Tool이다.
