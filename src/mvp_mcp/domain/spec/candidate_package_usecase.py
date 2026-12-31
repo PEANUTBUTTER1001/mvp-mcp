@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
+from typing import TypeVar
+
+from pydantic import ValidationError
+
 from mvp_mcp.core.exceptions import PipelineError
 
 from .adaptive_wizard_model import AdaptiveRunStatus, AdaptiveWizardRun, WritePolicy
@@ -32,6 +38,16 @@ _PACKAGE_STATUSES = {
     AdaptiveRunStatus.APPLIED,
 }
 
+_T = TypeVar("_T")
+
+_PROJECT_ROOT_HINT = (
+    "project_root 폴더가 있는지, .mvpmcp가 링크가 아닌지 확인한 뒤 "
+    "documentation_package_status부터 다시 실행하세요."
+)
+_NEW_PREVIEW_HINT = (
+    "documentation_package_status로 최신 run_version과 candidate_revision을 확인하고 "
+    "documentation_preview_package로 새 preview를 만드세요."
+)
 
 IMPLEMENTATION_HANDOFF_HINT = (
     "구현을 시작하면 implementation_next_task(run_id)로 작업 단위 명세를 받고 "
@@ -147,7 +163,11 @@ class PreviewCandidatePackageUseCase:
                 )
 
             assert run.spec_id is not None
-            preview = self._exporter.preview(run.spec_id, run.project_root, package)
+            spec_id = run.spec_id
+            preview = _export(
+                lambda: self._exporter.preview(spec_id, run.project_root, package),
+                _PROJECT_ROOT_HINT,
+            )
             previewed = run.model_copy(
                 update={
                     "status": (
@@ -189,11 +209,14 @@ class PreviewCandidatePackageUseCase:
                     ),
                 )
 
-            applied = self._exporter.apply(
-                preview.preview_id,
-                preview.manifest_sha256,
-                "write_policy:safe_auto_apply",
-                "1차 Adaptive Wizard에서 safe_auto_apply 정책을 확정함",
+            applied = _export(
+                lambda: self._exporter.apply(
+                    preview.preview_id,
+                    preview.manifest_sha256,
+                    "write_policy:safe_auto_apply",
+                    "1차 Adaptive Wizard에서 safe_auto_apply 정책을 확정함",
+                ),
+                _NEW_PREVIEW_HINT,
             )
             if applied.status == "BLOCKED":
                 conflicted = saved.model_copy(
@@ -328,11 +351,14 @@ class ApplyCandidatePackageUseCase:
                     "새 revision으로 validate와 preview를 다시 실행하세요.",
                 )
 
-            applied = self._exporter.apply(
-                preview_id,
-                manifest_sha256,
-                approved_by.strip(),
-                approval_note.strip(),
+            applied = _export(
+                lambda: self._exporter.apply(
+                    preview_id,
+                    manifest_sha256,
+                    approved_by.strip(),
+                    approval_note.strip(),
+                ),
+                _NEW_PREVIEW_HINT,
             )
             if applied.status == "BLOCKED":
                 conflicted = run.model_copy(
@@ -404,6 +430,7 @@ class GetCandidatePackageStatusUseCase:
             run = _require_candidate_run(self._runs, run_id, allow_pending=True)
             assert run.write_policy is not None
             assert run.spec_id is not None
+            spec_id = run.spec_id
             inspection = _inspect(self._candidates, run)
             validation = inspection.validation
             return CandidatePackageStatusResult(
@@ -428,9 +455,35 @@ class GetCandidatePackageStatusUseCase:
                 preview_conflicts=list(run.preview_conflicts),
                 applied_outputs=list(run.applied_outputs),
                 applied_candidate_cycles=list(run.applied_candidate_cycles),
-                managed_package=self._exporter.status(run.spec_id, run.project_root),
+                superseded_evidence=list(run.superseded_evidence),
+                managed_package=_export(
+                    lambda: self._exporter.status(spec_id, run.project_root), _PROJECT_ROOT_HINT
+                ),
                 resume_hint=_status_hint(run, validation),
             )
+
+
+def _export(action: Callable[[], _T], hint: str) -> _T:
+    """사용자가 고칠 수 있는 반영 실패만 원인과 다음 행동으로 바꾼다.
+
+    그 밖의 예외는 그대로 올려 Tool 경계에서 상세 내용을 숨기게 한다.
+    """
+
+    try:
+        return action()
+    except (ValidationError, UnicodeError):
+        raise
+    except ValueError as exc:
+        raise PipelineError("document_export", str(exc), hint) from exc
+    except OSError as exc:
+        path = str(exc.filename2 or exc.filename or "")
+        name = re.split(r"[\\/]", path)[-1] or "이름을 알 수 없는 파일"
+        raise PipelineError(
+            "document_export",
+            f"문서 파일을 읽거나 쓸 수 없습니다: {name} ({exc.strerror or type(exc).__name__})",
+            "그 파일을 연 프로그램을 닫고 쓰기 권한을 확인한 뒤, documentation_package_status로 "
+            "최신 run_version을 확인해 다시 실행하세요.",
+        ) from exc
 
 
 def _require_candidate_run(

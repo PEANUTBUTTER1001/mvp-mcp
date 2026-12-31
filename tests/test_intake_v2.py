@@ -52,6 +52,9 @@ from mvp_mcp.presentation.tools.documentation_submit_adaptive_wizard_answers imp
     register_documentation_submit_adaptive_wizard_answers_tool,
 )
 
+# 시작 Tool은 실제로 있는 폴더만 받는다.
+_PROJECT_ROOT = str(Path(__file__).parent)
+
 NOW = datetime(2026, 11, 16, tzinfo=UTC)
 
 
@@ -221,7 +224,7 @@ def test_ai_inferred_records_unknown_default_and_empty_then_requires_confirm(
     start, design, submit, _create, _specs = _wire(tmp_path)
     run = start(
         "동네 헬스장 PT 예약 웹앱",
-        "C:/workspace/pt",
+        _PROJECT_ROOT,
         "request-intake-v2-0001",
         suggested_answers={"app_domain_hint": ["booking", "fitness"]},
     )
@@ -269,7 +272,7 @@ def test_suggested_answers_outside_options_are_ignored_with_warning() -> None:
 
 def test_multiselect_answers_drive_platforms_surfaces_and_project_type(tmp_path: Path) -> None:
     start, design, submit, create, specs = _wire(tmp_path)
-    run = start("PT 예약", "C:/workspace/pt", "request-intake-v2-0002")
+    run = start("PT 예약", _PROJECT_ROOT, "request-intake-v2-0002")
     submitted = submit(run.id, "intake", _pt_intake(success_signals=["revenue"]))
     intake = dict(submitted.intake_submission.answers) if submitted.intake_submission else {}
     inferred = submitted.intake_submission.ai_inferred if submitted.intake_submission else {}
@@ -325,7 +328,7 @@ def test_unlimited_must_features_and_scope_advice() -> None:
 
 def test_custom_color_must_be_hex_and_color_options_need_hex_and_labels(tmp_path: Path) -> None:
     start, design, submit, create, specs = _wire(tmp_path)
-    run = start("PT 예약", "C:/workspace/pt", "request-intake-v2-0003")
+    run = start("PT 예약", _PROJECT_ROOT, "request-intake-v2-0003")
     submitted = submit(run.id, "intake", _pt_intake(success_signals=["time"]))
     intake = dict(submitted.intake_submission.answers) if submitted.intake_submission else {}
     inferred = submitted.intake_submission.ai_inferred if submitted.intake_submission else {}
@@ -402,7 +405,7 @@ def test_mcp_start_returns_defaults_warnings_and_design_guidance(tmp_path: Path)
                             "phase": "intake",
                             "source_plan_origin": "none",
                             "user_request": "PT 예약",
-                            "project_root": "C:/workspace/pt",
+                            "project_root": _PROJECT_ROOT,
                             "request_key": "mcp-intake-v2-0001",
                             "suggested_answers": {
                                 "app_domain_hint": ["fitness"],

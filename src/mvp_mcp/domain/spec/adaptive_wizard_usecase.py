@@ -66,6 +66,12 @@ class StartAdaptiveWizardUseCase:
         source_plan_path: str = "",
     ) -> AdaptiveWizardRun:
         _validate_project_root(project_root)
+        if not self._source_plans.project_exists(project_root):
+            raise PipelineError(
+                "adaptive_wizard",
+                f"프로젝트 폴더가 없습니다: {project_root}",
+                "경로를 확인하거나 폴더를 먼저 만든 뒤 같은 요청으로 다시 시작하세요.",
+            )
         source_plan = self._load_source_plan(
             user_request, project_root, source_plan_origin, source_plan_path
         )

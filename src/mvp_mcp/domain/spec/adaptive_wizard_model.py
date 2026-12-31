@@ -15,7 +15,11 @@ from typing import Literal, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .candidate_file_model import CandidateFileWriteReceipt
-from .candidate_lifecycle_model import AppliedCandidateCycle, CandidateLifecycle
+from .candidate_lifecycle_model import (
+    AppliedCandidateCycle,
+    CandidateLifecycle,
+    SupersededEvidence,
+)
 from .documentation_model import DocumentProfile
 from .source_plan_model import SourceCoverage, SourcePlan
 
@@ -264,9 +268,8 @@ class AdaptiveWizardRun(BaseModel):
     preview_candidate_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     preview_conflicts: list[str] = Field(default_factory=list, max_length=64)
     applied_outputs: list[str] = Field(default_factory=list, max_length=64)
-    applied_candidate_cycles: list[AppliedCandidateCycle] = Field(
-        default_factory=list, max_length=64
-    )
+    applied_candidate_cycles: list[AppliedCandidateCycle] = Field(default_factory=list)
+    superseded_evidence: list[SupersededEvidence] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -349,6 +352,7 @@ class AdaptiveWizardRun(BaseModel):
             or self.preview_conflicts
             or self.applied_outputs
             or self.applied_candidate_cycles
+            or self.superseded_evidence
             or self.candidate_lifecycle.lifecycle_revision
             or self.candidate_lifecycle.requirements
             or self.candidate_lifecycle.design_contract is not None
