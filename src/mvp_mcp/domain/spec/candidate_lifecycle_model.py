@@ -74,6 +74,21 @@ class AppliedCandidateCycle(BaseModel):
     applied_at: datetime
 
 
+class SupersededEvidence(BaseModel):
+    """계약이 바뀌어 현재 결과로는 쓸 수 없지만 지우지 않고 보관하는 이전 실행 기록.
+
+    TEST-ID는 새 계약에서 다른 뜻으로 다시 쓰일 수 있으므로 당시 TEST 계약을 함께 남긴다.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    lifecycle_revision: int = Field(ge=0)
+    test_cases: list[DeliveryTestCase] = Field(default_factory=list)
+    verification: list[VerificationEvidence] = Field(default_factory=list)
+    releases: list[ReleaseRecord] = Field(default_factory=list)
+    superseded_at: datetime
+
+
 class CandidateLifecycleMutationResult(BaseModel):
     """후보 수명주기 변경 뒤 모델이 candidate 문서를 갱신할 수 있게 하는 결과."""
 
@@ -88,6 +103,8 @@ class CandidateLifecycleMutationResult(BaseModel):
     test_ids: list[str] = Field(default_factory=list)
     recorded_count: int = Field(default=0, ge=0)
     release_id: str | None = None
+    superseded_test_count: int = Field(default=0, ge=0)
+    superseded_release_count: int = Field(default=0, ge=0)
     replayed: bool = False
     next_action: str
 

@@ -20,6 +20,7 @@ from .candidate_lifecycle_model import (
     AppliedCandidateCycle,
     CandidateLifecycle,
     CandidateLifecycleMutationResult,
+    SupersededEvidence,
 )
 from .candidate_package_policy import inspect_candidate_package
 from .model import (
@@ -680,10 +681,25 @@ def _persist_mutation(
     release_id: str | None = None,
 ) -> CandidateLifecycleMutationResult:
     baseline_revision = _current_candidate_revision(candidates, run)
+    previous = run.candidate_lifecycle
+    superseded = list(run.superseded_evidence)
+    kept_tests = kept_releases = 0
+    if invalidated_stages and (previous.verification or previous.releases):
+        kept_tests, kept_releases = len(previous.verification), len(previous.releases)
+        superseded.append(
+            SupersededEvidence(
+                lifecycle_revision=previous.lifecycle_revision,
+                test_cases=previous.test_cases,
+                verification=previous.verification,
+                releases=previous.releases,
+                superseded_at=clock.now(),
+            )
+        )
     updated = run.model_copy(
         update={
             **_reopened_fields(run, clock),
             "candidate_lifecycle": lifecycle,
+            "superseded_evidence": superseded,
             "candidate_sync_required": True,
             "candidate_sync_base_revision": baseline_revision,
         }
@@ -701,8 +717,17 @@ def _persist_mutation(
         test_ids=[item.id for item in lifecycle.test_cases],
         recorded_count=recorded_count,
         release_id=release_id,
+        superseded_test_count=kept_tests,
+        superseded_release_count=kept_releases,
         next_action=(
-            "candidate_root의 Markdown에 최신 candidate_lifecycle를 반영한 뒤 "
+            (
+                f"이전 테스트 기록 {kept_tests}건·릴리스 기록 {kept_releases}건은 "
+                "documentation_package_status의 superseded_evidence에 보관했으며 현재 결과로 "
+                "인정하지 않습니다. "
+                if kept_tests or kept_releases
+                else ""
+            )
+            + "candidate_root의 Markdown에 최신 candidate_lifecycle를 반영한 뒤 "
             "documentation_package_status에서 새 candidate_revision을 확인하고 "
             "documentation_validate_package를 호출하세요."
         ),

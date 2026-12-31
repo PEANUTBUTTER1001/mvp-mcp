@@ -50,14 +50,16 @@ class RepositoryDocumentExporter:
         for relative, content in sorted(package.files.items()):
             destination = self._safe_destination(target, relative)
             new_hash = self._hash_text(content)
-            current_hash = self._hash_file(destination) if destination.is_file() else None
+            current = destination.read_bytes() if destination.is_file() else None
+            current_hash = hashlib.sha256(current).hexdigest() if current is not None else None
+            known_hashes = self._line_ending_hashes(current) if current is not None else set()
             old_hash = managed.get(relative)
             action: Literal["CREATE", "UPDATE_MANAGED", "KEEP_VALID", "CONFLICT_UNMANAGED"]
             if current_hash is None:
                 action = "CREATE"
-            elif current_hash == new_hash:
+            elif new_hash in known_hashes:
                 action = "KEEP_VALID"
-            elif isinstance(old_hash, str) and current_hash == old_hash:
+            elif isinstance(old_hash, str) and old_hash in known_hashes:
                 action = "UPDATE_MANAGED"
             else:
                 action = "CONFLICT_UNMANAGED"
@@ -304,6 +306,17 @@ class RepositoryDocumentExporter:
     @staticmethod
     def _hash_file(path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    @staticmethod
+    def _line_ending_hashes(content: bytes) -> set[str]:
+        """원문과, 줄바꿈만 LF·CRLF로 통일한 본문의 해시.
+
+        Git은 체크아웃·커밋하며 줄바꿈을 바꾸므로 그 차이만으로 사용자 수정이라 보지 않는다.
+        """
+
+        unix = content.replace(b"\r\n", b"\n")
+        variants = (content, unix, unix.replace(b"\n", b"\r\n"))
+        return {hashlib.sha256(item).hexdigest() for item in variants}
 
     @staticmethod
     def _canonical_json(value: dict[str, object]) -> str:

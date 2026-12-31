@@ -9,7 +9,11 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from .candidate_file_model import CandidateFileMetadata
-from .candidate_lifecycle_model import AppliedCandidateCycle, CandidateLifecycle
+from .candidate_lifecycle_model import (
+    AppliedCandidateCycle,
+    CandidateLifecycle,
+    SupersededEvidence,
+)
 from .documentation_model import (
     DocumentationApplyResult,
     DocumentationPreview,
@@ -111,6 +115,7 @@ class CandidatePackageStatusResult(BaseModel):
     preview_conflicts: list[str] = Field(default_factory=list)
     applied_outputs: list[str] = Field(default_factory=list)
     applied_candidate_cycles: list[AppliedCandidateCycle] = Field(default_factory=list)
+    superseded_evidence: list[SupersededEvidence] = Field(default_factory=list)
     managed_package: ManagedPackageStatus
     resume_hint: str
 

@@ -47,6 +47,9 @@ from mvp_mcp.domain.spec.model import DesignPlatform
 from mvp_mcp.domain.spec.palette import recommend_seed_colors
 from mvp_mcp.main import build
 
+# 시작 Tool은 실제로 있는 폴더만 받는다.
+_PROJECT_ROOT = str(Path(__file__).parent)
+
 CHOICE_KINDS = {WizardQuestionKind.SELECT, WizardQuestionKind.MULTISELECT}
 NOW = datetime(2026, 11, 16, tzinfo=UTC)
 PRODUCT = {
@@ -217,7 +220,7 @@ def test_mcp_app_surface_is_removed(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 def test_legacy_run_with_answer_drafts_still_loads(tmp_path: Path) -> None:
     runs = SqliteAdaptiveWizardRunRepository(tmp_path / "adaptive-runs.sqlite3")
     run = StartAdaptiveWizardUseCase(runs, _Clock(), SourcePlanFileReader())(
-        "날씨 앱", "C:/work/weather", "legacy-0001"
+        "날씨 앱", _PROJECT_ROOT, "legacy-0001"
     )
     legacy = {**run.model_dump(mode="json"), "answer_drafts": {"intake": {"work_type": "bug_fix"}}}
     restored = AdaptiveWizardRun.model_validate(legacy)
@@ -260,7 +263,7 @@ def test_string_and_free_text_answers_are_accepted_as_choices_or_other() -> None
 def test_invalid_answers_return_actionable_error_and_keep_run_open(tmp_path: Path) -> None:
     runs = SqliteAdaptiveWizardRunRepository(tmp_path / "adaptive-runs.sqlite3")
     run = StartAdaptiveWizardUseCase(runs, _Clock(), SourcePlanFileReader())(
-        "날씨 앱", "C:/work/weather", "format-0001"
+        "날씨 앱", _PROJECT_ROOT, "format-0001"
     )
     submit = SubmitAdaptiveWizardAnswersUseCase(runs, _Clock())
     # work_type은 기타 입력을 허용하지 않으므로 선택지 밖 값은 저장하지 않고 고칠 방법을 안내한다.

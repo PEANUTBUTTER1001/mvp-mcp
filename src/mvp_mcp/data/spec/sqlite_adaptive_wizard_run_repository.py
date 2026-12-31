@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from mvp_mcp.core.exceptions import PipelineError
 from mvp_mcp.domain.spec.adaptive_wizard_model import AdaptiveWizardRun
@@ -84,10 +88,17 @@ class SqliteAdaptiveWizardRunRepository:
                 )
         return run
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """commit·rollback 뒤 연결까지 닫는다. ``with connection``만으로는 닫히지 않는다."""
+
         connection = sqlite3.connect(self._database_path)
-        connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            connection.row_factory = sqlite3.Row
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
 
 def _find_by_request_key(
@@ -100,10 +111,22 @@ def _find_by_request_key(
 
 
 def _serialize(run: AdaptiveWizardRun) -> str:
-    return json.dumps(
+    """다시 읽을 수 있는 snapshot만 만든다.
+
+    ``model_copy``는 검증하지 않으므로, 확인 없이 저장하면 이후 조회가 모두 실패할 수 있다.
+    """
+
+    payload = json.dumps(
         run.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, separators=(",", ":")
     )
+    _deserialize(payload)
+    return payload
 
 
 def _deserialize(payload: str) -> AdaptiveWizardRun:
-    return AdaptiveWizardRun.model_validate_json(payload)
+    """저장 상태의 검증 실패는 사용자 입력 오류(``ValidationError``)와 구분한다."""
+
+    try:
+        return AdaptiveWizardRun.model_validate_json(payload)
+    except ValidationError as exc:
+        raise ValueError("Wizard Run 상태가 저장 형식과 맞지 않습니다.") from exc

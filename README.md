@@ -49,7 +49,7 @@ MVP·도구 용어에 익숙하지 않은 사람도 끝까지 답할 수 있게 
 - `write_policy`를 생략하면 기본 `safe_auto_apply`가 고정되며, 1차 native 질문은 저장 방식을 묻지 않는다.
   충돌이 없으면 문서만 `<project_root>/.mvpmcp/<spec_id>/`에 자동 반영한다.
 - 다른 Run 폴더와 기존 `.mvpmcp` 루트 파일은 경로가 겹치지 않아 덮어쓰지 않는다. 같은 Run 폴더의
-  unmanaged 파일도 충돌로 처리한다.
+  unmanaged 파일도 충돌로 처리한다. Git이 바꾼 줄바꿈(LF·CRLF) 차이만 있는 파일은 충돌로 보지 않는다.
 - 서버는 디자인 파일(MVPDESIGN·토큰·서버 시제품·REVIEW)과 시제품을 만들지 않는다. 시제품은 문서 반영 뒤
   별도 스킬 `/mvpmcp:mvpmcpprototype`로 만든다. 프로토타입은 설명용이며 Markdown 문서가 SSOT다.
 
@@ -263,8 +263,9 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
 - 구조화 계약 변경 Tool은 `run_id`와 최신 `expected_run_version`을 받는다. 오래된 version은 거절하며,
   테스트·릴리스 기록은 `idempotency_key`로 같은 재시도를 안전하게 반환한다.
 - 요구사항 변경은 설계·전달·검증·릴리스를, 설계 변경은 전달·검증·릴리스를, 전달 변경은 검증·릴리스를
-  재검토 상태로 만든다. TEST·RELEASED 기록은 append-only이며 RELEASED에는 현재 TEST 계약 전체의 PASS
-  증거가 필요하다.
+  재검토 상태로 만든다. 이때 이전 TEST·릴리스 기록은 지우지 않고 당시 TEST 계약과 함께
+  `documentation_package_status`의 `superseded_evidence`로 옮기며 현재 결과로 인정하지 않는다.
+- TEST·RELEASED 기록은 append-only이며 RELEASED에는 현재 TEST 계약 전체의 PASS 증거가 필요하다.
 - 구조화 변경은 기존 candidate validate/preview binding을 지우고 `candidate_sync_required`를 설정한다.
   모델은 `documentation_package_status`가 반환한 lifecycle을 candidate Markdown에 반영한 뒤 다시
   validate/preview해야 한다. 이 과정은 `.mvpmcp/`를 쓰지 않는다.

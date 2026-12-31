@@ -83,7 +83,11 @@ class RepositoryDocumentationExporter(Protocol):
 
 
 class SourcePlanReader(Protocol):
-    """사용자가 확정한 기획안 원본 읽기 Port."""
+    """대상 프로젝트 폴더 확인과 사용자가 확정한 기획안 원본 읽기 Port."""
+
+    def project_exists(self, project_root: str) -> bool:
+        """프로젝트 루트가 실제 폴더인지 확인한다."""
+        ...
 
     def read(self, project_root: str, path: str) -> tuple[str, str]:
         """프로젝트 기준 상대 경로와 전문을 반환한다. 읽을 수 없으면 ``ValueError``."""

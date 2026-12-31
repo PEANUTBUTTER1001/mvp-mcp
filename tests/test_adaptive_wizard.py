@@ -54,6 +54,9 @@ from mvp_mcp.presentation.tools.documentation_wizard_run_status import (
     register_documentation_wizard_run_status_tool,
 )
 
+# 시작 Tool은 실제로 있는 폴더만 받는다.
+_PROJECT_ROOT = str(Path(__file__).parent)
+
 
 class _FixedClock:
     def now(self) -> datetime:
@@ -149,7 +152,7 @@ def _wire(
 def test_native_question_answers_create_one_scoped_draft(tmp_path: Path) -> None:
     start, design, submit, create_draft, get_run, specs = _wire(tmp_path)
 
-    intake = start("mvp-mcp 질문 흐름을 개선해줘", "C:/workspace/mvp-mcp", "request-0001")
+    intake = start("mvp-mcp 질문 흐름을 개선해줘", _PROJECT_ROOT, "request-0001")
     assert intake.status is AdaptiveRunStatus.INTAKE_OPEN
     assert intake.intake_submission is None
     assert {"work_type", "solution_family", "tech_stack"} <= {
@@ -183,7 +186,7 @@ def test_native_question_answers_create_one_scoped_draft(tmp_path: Path) -> None
 
 def test_adaptive_draft_remains_available_from_draft_resource(tmp_path: Path) -> None:
     start, design, submit, create_draft, _get_run, specs = _wire(tmp_path)
-    intake = start("문서 Wizard", "C:/workspace/mvp-mcp", "request-resource-0001")
+    intake = start("문서 Wizard", _PROJECT_ROOT, "request-resource-0001")
     submit(intake.id, "intake", _intake_answers())
     design(intake.id, _design_questions())
     ready = create_draft(submit(intake.id, "design", _design_answers()).id)
@@ -212,8 +215,8 @@ def test_adaptive_draft_remains_available_from_draft_resource(tmp_path: Path) ->
 
 def test_same_request_and_same_native_answers_are_idempotent(tmp_path: Path) -> None:
     start, design, submit, create_draft, _get_run, _specs = _wire(tmp_path)
-    intake = start("문서 Wizard", "C:/workspace/mvp-mcp", "request-0002")
-    assert start("문서 Wizard", "C:/workspace/mvp-mcp", "request-0002") == intake
+    intake = start("문서 Wizard", _PROJECT_ROOT, "request-0002")
+    assert start("문서 Wizard", _PROJECT_ROOT, "request-0002") == intake
 
     submitted_intake = submit(intake.id, "intake", _intake_answers())
     assert submit(intake.id, "intake", _intake_answers()) == submitted_intake
@@ -229,7 +232,7 @@ def test_requested_write_policy_is_bound_before_native_intake(tmp_path: Path) ->
     start, _design, submit, _create_draft, _get_run, _specs = _wire(tmp_path)
     intake = start(
         "후보 문서만 생성해줘",
-        "C:/workspace/mvp-mcp",
+        _PROJECT_ROOT,
         "request-policy-0001",
         WritePolicy.GENERATE_ONLY,
     )
@@ -241,7 +244,7 @@ def test_requested_write_policy_is_bound_before_native_intake(tmp_path: Path) ->
     with pytest.raises(PipelineError, match="최초 파일 반영 정책"):
         start(
             "후보 문서만 생성해줘",
-            "C:/workspace/mvp-mcp",
+            _PROJECT_ROOT,
             "request-policy-0001",
             WritePolicy.SAFE_AUTO_APPLY,
         )
@@ -249,7 +252,7 @@ def test_requested_write_policy_is_bound_before_native_intake(tmp_path: Path) ->
 
 def test_design_questions_reject_changed_retry_and_invalid_budget(tmp_path: Path) -> None:
     start, design, submit, _create_draft, _get_run, _specs = _wire(tmp_path)
-    intake = start("문서 Wizard", "C:/workspace/mvp-mcp", "request-0003")
+    intake = start("문서 Wizard", _PROJECT_ROOT, "request-0003")
     submit(intake.id, "intake", _intake_answers())
     design(intake.id, _design_questions())
 
@@ -263,7 +266,7 @@ def test_design_questions_reject_changed_retry_and_invalid_budget(tmp_path: Path
 
 def test_sqlite_run_survives_repository_recreation(tmp_path: Path) -> None:
     start, design, submit, create_draft, _get_run, _specs = _wire(tmp_path)
-    intake = start("문서 Wizard", "C:/workspace/mvp-mcp", "request-0004")
+    intake = start("문서 Wizard", _PROJECT_ROOT, "request-0004")
     submit(intake.id, "intake", _intake_answers())
     design(intake.id, _design_questions())
     ready = create_draft(submit(intake.id, "design", _design_answers()).id)
@@ -287,7 +290,7 @@ def test_mcp_tools_return_schemas_then_accept_native_answers(tmp_path: Path) -> 
                     "phase": "intake",
                     "source_plan_origin": "none",
                     "user_request": "mvp-mcp Wizard를 개선해줘",
-                    "project_root": "C:/workspace/mvp-mcp",
+                    "project_root": _PROJECT_ROOT,
                     "request_key": "mcp-request-0005",
                 },
             )
@@ -364,7 +367,7 @@ def test_mcp_run_status_recovers_open_intake_questions_by_run_id(tmp_path: Path)
                     "phase": "intake",
                     "source_plan_origin": "none",
                     "user_request": "중단된 native 질문을 재개해줘",
-                    "project_root": "C:/workspace/mvp-mcp",
+                    "project_root": _PROJECT_ROOT,
                     "request_key": "mcp-status-request-0006",
                     "write_policy": "generate_only",
                 },
@@ -508,7 +511,7 @@ def test_legacy_selection_values_remain_valid() -> None:
 
 def test_structured_other_answer_survives_sqlite_and_candidate_creation(tmp_path: Path) -> None:
     start, design, submit, create_draft, _get_run, _specs = _wire(tmp_path)
-    intake = start("문서 Wizard", "C:/workspace/mvp-mcp", "request-other-0001")
+    intake = start("문서 Wizard", _PROJECT_ROOT, "request-other-0001")
     submit(intake.id, "intake", _intake_answers())
     questions = _design_questions()
     questions[0] = AdaptiveWizardQuestion(

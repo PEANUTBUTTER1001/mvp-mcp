@@ -11,6 +11,9 @@ _SUFFIXES = {".md", ".markdown", ".txt"}
 class SourcePlanFileReader:
     """프로젝트 루트 안의 UTF-8 텍스트만 읽는다. 루트 밖 경로와 symlink는 거부한다."""
 
+    def project_exists(self, project_root: str) -> bool:
+        return Path(project_root).is_dir()
+
     def read(self, project_root: str, path: str) -> tuple[str, str]:
         root = Path(project_root).resolve()
         candidate = Path(path) if Path(path).is_absolute() else root / path
