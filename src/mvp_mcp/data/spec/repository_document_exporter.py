@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ from mvp_mcp.domain.spec.documentation_model import (
     PreviewArtifact,
     RenderedDocumentationPackage,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -123,6 +126,12 @@ class RepositoryDocumentExporter:
             stale_outputs=stale,
             preview_directory=str(directory),
         )
+        # 다시 미리보기하면 이전 승인 대상은 쓰지 않으므로 본문을 메모리에 쌓아 두지 않는다.
+        self._previews = {
+            key: state
+            for key, state in self._previews.items()
+            if (state.project_root, state.result.spec_id) != (root, spec_id)
+        }
         self._previews[preview_id] = _PreviewState(result, root, package, manifest)
         return result
 
@@ -164,6 +173,7 @@ class RepositoryDocumentExporter:
         backup = transaction / "backup"
         applied: list[str] = []
         skipped: list[str] = []
+        unrestored: list[str] = []
         try:
             staged.mkdir(parents=True, exist_ok=False)
             backup.mkdir(parents=True, exist_ok=False)
@@ -192,16 +202,24 @@ class RepositoryDocumentExporter:
                 applied.append(relative)
         except Exception:
             for relative in reversed(applied):
-                destination = self._safe_destination(target, relative)
-                backup_path = self._safe_destination(backup, relative)
-                if backup_path.exists():
-                    os.replace(backup_path, destination)
-                elif destination.exists():
-                    destination.unlink()
+                try:
+                    destination = self._safe_destination(target, relative)
+                    backup_path = self._safe_destination(backup, relative)
+                    if backup_path.exists():
+                        os.replace(backup_path, destination)
+                    elif destination.exists():
+                        destination.unlink()
+                except Exception:
+                    unrestored.append(relative)
+                    _logger.exception("반영 실패 뒤 파일을 복구하지 못했습니다: %s", relative)
+            if unrestored:
+                _logger.error("복구하지 못한 파일의 이전 본문을 보존합니다: %s", backup)
             raise
         finally:
-            if transaction.exists():
-                shutil.rmtree(transaction, ignore_errors=True)
+            # 복구하지 못한 파일이 있으면 이전 본문이 backup에만 남아 있다.
+            disposable = staged if unrestored else transaction
+            if disposable.exists():
+                shutil.rmtree(disposable, ignore_errors=True)
             transactions = target / ".transactions"
             if transactions.is_dir() and not any(transactions.iterdir()):
                 transactions.rmdir()
