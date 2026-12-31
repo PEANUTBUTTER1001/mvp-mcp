@@ -344,7 +344,8 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
 
 미리보기는 각 파일을 `CREATE`, `UPDATE`, `KEEP`, `CONFLICT`, `STALE`로 분류한다. 적용 시
 미리보기 이후 대상 해시가 바뀌지 않았는지 다시 확인하고, 임시 경로에 쓴 뒤 교체한다. 실패하면
-이미 변경한 파일을 복구한다. 이전 manifest가 관리하던 오래된 파일은 자동 삭제하지 않고
+이미 변경한 파일을 복구한다. 복구하지 못한 파일이 있으면 나머지를 계속 복구하고 이전 본문을
+`.mvpmcp/<spec_id>/.transactions/<id>/backup/`에 남긴다. 이전 manifest가 관리하던 오래된 파일은 자동 삭제하지 않고
 `STALE`로 보고한다. candidate 본문·run version·preview manifest hash 중 하나라도 달라지면 다시
 검증·미리보기를 해야 하며, unmanaged 사용자 파일은 어떤 정책에서도 덮어쓰지 않는다.
 

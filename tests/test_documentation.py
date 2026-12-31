@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,6 +25,7 @@ from mvp_mcp.domain.spec.documentation_model import (
     PersonalDataType,
     Prototype4Attestation,
     PrototypePreview,
+    RenderedDocumentationPackage,
     StorageNeed,
     StorageType,
     UiSurface,
@@ -367,3 +371,97 @@ def test_apply_rejects_manifest_changed_after_preview(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="preview 이후 대상 파일이 변경"):
         exporter.apply(preview.preview_id, preview.manifest_sha256, "owner", "재승인")
+
+
+_ROLLBACK_FILES = ("docs/A.md", "docs/B.md", "docs/C.md", "docs/D.md")
+
+
+def _text_package(body: str) -> RenderedDocumentationPackage:
+    return RenderedDocumentationPackage(
+        profile=DocumentProfile.MVP_6,
+        source_contract_sha256="a" * 64,
+        files={name: f"{name} {body}\n" for name in _ROLLBACK_FILES},
+    )
+
+
+@pytest.mark.parametrize("unrestorable", [None, "B.md"])
+def test_failed_apply_restores_the_rest_and_keeps_unrestored_backup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    unrestorable: str | None,
+) -> None:
+    """D 적용이 실패한 뒤 B 복구까지 실패해도 A·C는 되돌리고 B의 이전 본문을 남긴다."""
+
+    project = tmp_path / "project"
+    project.mkdir()
+    exporter = RepositoryDocumentExporter(str(tmp_path / "preview"))
+    first = exporter.preview("rollback-0001", str(project), _text_package("v1"))
+    exporter.apply(first.preview_id, first.manifest_sha256, "owner", "v1 승인")
+    target = project / ".mvpmcp" / "rollback-0001"
+    before = {path: path.read_bytes() for path in target.rglob("*") if path.is_file()}
+    second = exporter.preview("rollback-0001", str(project), _text_package("v2"))
+    replace = os.replace
+
+    def failing(source: Any, destination: Any) -> None:
+        name = Path(destination).name
+        if "staged" in Path(source).parts and name == "D.md":
+            raise PermissionError(13, "apply failed", str(destination))
+        if "backup" in Path(source).parts and name == unrestorable:
+            raise PermissionError(13, "restore failed", str(destination))
+        replace(source, destination)
+
+    with monkeypatch.context() as patch, caplog.at_level(logging.ERROR):
+        patch.setattr(os, "replace", failing)
+        with pytest.raises(PermissionError, match="apply failed"):
+            exporter.apply(second.preview_id, second.manifest_sha256, "owner", "v2 승인")
+
+    transactions = target / ".transactions"
+    after = {
+        path: path.read_bytes()
+        for path in target.rglob("*")
+        if path.is_file() and transactions not in path.parents
+    }
+    if unrestorable is None:
+        assert after == before
+        assert not transactions.exists()
+        assert not caplog.records
+    else:
+        lost = target / "docs" / unrestorable
+        assert after == {**before, lost: b"docs/B.md v2\n"}
+        (transaction,) = transactions.iterdir()
+        assert (transaction / "backup" / "docs" / unrestorable).read_bytes() == before[lost]
+        assert not (transaction / "staged").exists()
+        assert "docs/B.md" in caplog.text and str(transaction / "backup") in caplog.text
+
+    # 같은 후보를 다시 미리보기해 반영하면 새 버전으로 수렴한다.
+    retry = exporter.preview("rollback-0001", str(project), _text_package("v2"))
+    applied = exporter.apply(retry.preview_id, retry.manifest_sha256, "owner", "재승인")
+    assert applied.status == "APPLIED"
+    assert all((target / name).read_text("utf-8") == f"{name} v2\n" for name in _ROLLBACK_FILES)
+
+
+def test_repeated_preview_replaces_only_the_same_package(tmp_path: Path) -> None:
+    exporter = RepositoryDocumentExporter(str(tmp_path / "preview"))
+    first_project, second_project = tmp_path / "first", tmp_path / "second"
+    first_project.mkdir()
+    second_project.mkdir()
+    other_spec = exporter.preview("repeat-0002", str(first_project), _text_package("v1"))
+    other_project = exporter.preview("repeat-0001", str(second_project), _text_package("v1"))
+    previews = [
+        exporter.preview("repeat-0001", str(first_project), _text_package(f"v{index}"))
+        for index in range(3)
+    ]
+
+    latest = previews[-1]
+    assert set(exporter._previews) == {
+        other_spec.preview_id,
+        other_project.preview_id,
+        latest.preview_id,
+    }
+    # 디스크의 미리보기 사본은 그대로 보존한다.
+    assert all(Path(item.preview_directory).is_dir() for item in previews)
+    with pytest.raises(ValueError, match="다시 preview"):
+        exporter.apply(previews[0].preview_id, previews[0].manifest_sha256, "owner", "이전 승인")
+    applied = exporter.apply(latest.preview_id, latest.manifest_sha256, "owner", "최신 승인")
+    assert applied.status == "APPLIED"
