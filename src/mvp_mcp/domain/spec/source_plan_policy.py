@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import cache
+from typing import NamedTuple
 
 from .source_plan_model import (
     SourceCoverage,
@@ -57,6 +59,14 @@ _PLAN_REFERENCE = re.compile(
     r"(?:만들|작성|진행|개발|구현|시작|생성|정리|문서)",
     flags=re.IGNORECASE,
 )
+
+
+class _Document(NamedTuple):
+    """반영 위치를 찾을 때 항목마다 다시 계산하지 않도록 한 번만 나눈 문서."""
+
+    lines: list[str]
+    normalized: list[str]
+    fenced: set[int]
 
 
 def build_source_plan(origin: SourcePlanOrigin, path: str, content: str) -> SourcePlan:
@@ -180,6 +190,15 @@ def evaluate_source_coverage(
 ) -> list[SourceCoverageItemStatus]:
     """모든 원본 항목의 처리 상태를 현재 후보 본문 기준으로 다시 계산한다."""
 
+    # 문서는 호출 사이에 바뀔 수 있으므로 이번 호출 안에서만 재사용한다.
+    @cache
+    def document(path: str) -> _Document:
+        return _parse_document(files[path])
+
+    @cache
+    def region(path: str, anchor: str) -> str:
+        return _region(document(path), anchor)
+
     result = []
     for item in plan.items:
         entry = coverage.get(item.id)
@@ -192,7 +211,7 @@ def evaluate_source_coverage(
                 disposition=entry.disposition if entry else None,
                 locations=list(entry.locations) if entry else [],
                 reason=entry.reason if entry else "",
-                problem=_problem(item, entry, files),
+                problem=_problem(item, entry, files, region),
             )
         )
     return result
@@ -356,7 +375,10 @@ def _is_table_header(lines: list[str], index: int) -> bool:
 
 
 def _problem(
-    item: SourcePlanItem, entry: SourceCoverage | None, files: Mapping[str, str]
+    item: SourcePlanItem,
+    entry: SourceCoverage | None,
+    files: Mapping[str, str],
+    find_region: Callable[[str, str], str],
 ) -> str | None:
     if entry is None:
         return "처리 기록 없음"
@@ -367,7 +389,7 @@ def _problem(
         path, _, anchor = location.partition("#")
         if path not in files:
             return f"반영 위치의 문서가 없음: {path}"
-        region = _region(files[path], anchor)
+        region = find_region(path, anchor)
         if not region:
             return f"문서에서 반영 위치를 찾을 수 없음: {location}"
         regions.append(region)
@@ -393,7 +415,12 @@ def _problem(
     return None
 
 
-def _region(content: str, anchor: str) -> str:
+def _parse_document(content: str) -> _Document:
+    lines = content.splitlines()
+    return _Document(lines, [_normalize(line) for line in lines], _fenced_indexes(lines))
+
+
+def _region(document: _Document, anchor: str) -> str:
     """anchor(FR-001 같은 ID나 절 제목)가 적힌 행과 그 하위 내용만 모은다.
 
     문서 전체를 근거로 인정하면 다른 기능의 같은 숫자로도 통과하므로 범위를 좁힌다.
@@ -403,11 +430,11 @@ def _region(content: str, anchor: str) -> str:
     if len(wanted) < 2:
         return ""
     pattern = re.compile(rf"(?<![0-9a-z가-힣]){re.escape(wanted)}(?![0-9a-z])")
-    lines = content.splitlines()
-    fenced = _fenced_indexes(lines)
+    lines, normalized, fenced = document
     collected: list[str] = []
     for index, line in enumerate(lines):
-        if not pattern.search(_normalize(line)):
+        # 정규식보다 빠른 포함 여부로 대부분의 행을 먼저 거른다.
+        if wanted not in normalized[index] or not pattern.search(normalized[index]):
             continue
         collected.append(line)
         heading = None if index in fenced else _HEADING.match(line)
