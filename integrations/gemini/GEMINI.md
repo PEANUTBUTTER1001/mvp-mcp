@@ -6,7 +6,9 @@
 1. `ask_user`와 host-native 기타 자유 입력이 현재 제공되는지 확인한다. 없으면 Wizard Run을 만들지 말고
    native 질문 UI가 필요하다고 보고하고 중단한다. 채팅 메시지·브라우저·제출 확인으로 우회하지 않는다.
 2. 절대 `project_root`와 작업별 불투명 `request_key`로
-   `documentation_start_adaptive_wizard(phase="intake")`를 `write_policy` 없이 호출한다. 기본
+   `documentation_start_adaptive_wizard(phase="intake")`를 `write_policy` 없이 호출한다. `source_plan_origin`은
+   필수다: 기획안 파일은 `file`, 대화를 정리해 저장한 기획안은 `conversation`(둘 다 `source_plan_path` 포함), 한 줄
+   아이디어는 `none`. 등록한 기획안의 모든 항목은 검증 전에 `documentation_record_source_coverage`로 기록한다. 기본
    `safe_auto_apply`는 질문 완료 뒤 검증된 문서를 `.mvpmcp/<spec_id>/`에 자동 반영한다. 사용자가
    명시적으로 후보만 요청한 경우에만 `write_policy="generate_only"`를 보낸다.
 3. 반환된 질문은 현재 답으로 `visible_when`을 평가하고, 선행 답이 필요한 문항을 같은 묶음에 섞지 않은 채

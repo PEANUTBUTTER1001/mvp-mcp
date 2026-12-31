@@ -1,5 +1,43 @@
 # PROGRESS
 
+## 2026-11-23 13:58:57 KST — 기술 스택 표 계약의 공통 제공
+
+- 시작 시각: 2026-11-23 13:58:57 KST
+- 목표: Antigravity·Codex·Claude Code에서 같은 MCP 기술 스택 표 계약으로 후보 문서를 작성하고 복구한다.
+
+### 단계 상태
+
+| 단계 | 상태 | 비고 |
+|---|---|---|
+| 1. 도메인 표 계약·검증 안내 | 🟢 완료 | 생성기와 검증기가 헤더를 공유하고 오류에 교정용 Markdown 표시 |
+| 2. 후보 작성·재개 응답 | 🟢 완료 | 후보가 발급된 Run 응답에 technology_stack_table 제공 |
+| 3. 공용 스킬·배포 메타데이터 | 🟢 완료 | 세 호스트 지침 반영, 공용 플러그인 0.2.3 및 개인 Codex 동기화 버전 통일 |
+| 4. 회귀 테스트·전체 품질 검증 | 🟢 완료 | 같은 Run의 헤더 교정 후 자동 반영 확인. Ruff·Black·mypy·diff 검사 통과. Chrome 채널로 전체 pytest 230 통과·1 건너뜀 |
+
+- 결과: 승인된 저장소 변경과 테스트 완료. 기본 Playwright Chromium 실행 파일이 없어 설치된 Chrome 채널 사용. 파일 symlink 생성 권한이 필요한 기존 테스트 1건은 건너뜀. 실제 호스트 재설치·배포는 승인 범위 밖.
+
+---
+
+## 2026-11-17 23:41:40 KST — Codex Plan 모드 설문 미리보기(A안)
+
+- 시작 시각: 2026-11-17 23:41:40 KST
+- 목표: 저장하지 않는 읽기 전용 도구 documentation_preview_adaptive_wizard를 추가해 Codex Plan 모드에서 1·2차 질문과 답 검증을 끝내고, 계획 실행(기본 모드)에서 시작·제출·문서 작성을 한 번에 하도록 겸용 스킬·서버 지침을 갱신한다.
+- 범위 제외: Claude Code·Antigravity 흐름 변경, 기존 시작·제출 도구 동작 변경, 채팅 질문 우회(C안)·시작 도구 읽기 전용 표시(B안), integrations/codex/SKILL.md, 커밋.
+
+### 단계 상태
+
+| 단계 | 상태 | 비고 |
+|---|---|---|
+| 1. 도메인 미리보기 use case | 🟢 완료 | PreviewAdaptiveWizardUseCase(Clock만 의존, 저장 없음)·AdaptiveWizardPreview. 1차 질문=intake_questions(suggested), 1차 답=_make_submission+write_policy 일치 검사, 가이드·필수 ID, 2차 질문=_validated_design_questions(2차 열기와 공유), 2차 답=_make_submission+_check_design_color(제출과 공유). 기존 wizard 테스트 24 통과 |
+| 2. 미리보기 도구 어댑터·main 등록 | 🟢 완료 | presentation/tools/documentation_preview_adaptive_wizard.py(readOnlyHint·idempotentHint=True, saved=false, Plan 실행 순서 안내), main.py에 PreviewAdaptiveWizardUseCase(clock) 조립·등록. ruff·mypy·lint-imports 통과 |
+| 3. 서버 지침·겸용 스킬 Codex 경로·플러그인 0.2.2 | 🟢 완료 | SERVER_INSTRUCTIONS·WORKFLOW 1단계에 Codex Plan 흐름(미리보기 → 계획 JSON → 실행 단계 저장, 계획 실행=문서 저장 승인). 겸용 스킬에 'Codex: Plan 모드 설문 → 계획 실행 저장' 절·1단계 분기·종료 규칙 문구, plugin.json 0.2.2 |
+| 4. 테스트·README·HANDOFF | 🟢 완료 | 새 tests/test_wizard_preview.py 7개(읽기 전용 주석·Run 0개·미리보기 값으로 실제 시작→제출→2차→DRAFT_READY 왕복·1차 질문/가이드 일치, 오류 5종·2차 답 범위 밖). 도구 개수 테스트 18, 겸용 스킬 Codex 경로 안내 테스트. README Tool 분류·HANDOFF 새 절 |
+| 5. 품질 게이트·이 PC 플러그인 갱신 | 🟢 완료 | ruff·black·mypy(src, install.py strict)·lint-imports 통과, pytest 226 passed·1 skipped(test_guardrails EXPECTED_TOOLS에 미리보기 추가), claude plugin validate 통과. 이 PC 설치 스크립트로 Claude 플러그인 0.2.2 갱신, Antigravity 스킬 갱신 |
+
+- 결과: 승인 범위 완료. 계획 변경: 미리보기의 write_policy 일치 검사는 1차 질문에 write_policy 문항이 없어 실제와 같게 '알 수 없는 설문 항목' 오류로 먼저 걸림(테스트 기대값 조정), test_guardrails EXPECTED_TOOLS 갱신 추가. Codex Plan 모드 실제 설문은 NOT RUN(Codex·서버 재시작 후 사용자 확인 필요). 커밋 안 함.
+
+---
+
 ## 2026-11-17 18:14:58 KST — mvpmcp 플러그인 패키징·서버 시제품 단계 분리(C안)
 
 - 시작 시각: 2026-11-17 18:14:58 KST

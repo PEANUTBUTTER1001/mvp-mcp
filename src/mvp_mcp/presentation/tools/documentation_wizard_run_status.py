@@ -44,7 +44,11 @@ def _resume_hint(status: str) -> str:
         "INTAKE_SUBMITTED": "1차 답변을 분석한 뒤 phase=design으로 3~10개 맞춤 질문 schema를 열어야 합니다.",
         "DESIGN_OPEN": "저장된 2차 질문 schema를 클라이언트 native UI에 표시한 뒤 answers를 제출하세요.",
         "DESIGN_SUBMITTED": "제출 완료 상태입니다. documentation_submit_adaptive_wizard_answers 재시도로 candidate workspace를 복구하세요.",
-        "DRAFT_READY": "candidate_lifecycle를 갱신했다면 candidate Markdown에 반영한 뒤 package_status → validate_package → preview_package를 진행하세요.",
+        "DRAFT_READY": (
+            "candidate_lifecycle를 갱신했다면 candidate Markdown에 반영하세요. "
+            "ARCHITECTURE.md의 기술 스택 표에는 technology_stack_table을 사용한 뒤 "
+            "package_status → validate_package → preview_package를 진행하세요."
+        ),
         "CANDIDATE_VALIDATED": "검증된 candidate입니다. 같은 revision과 run_version으로 documentation_preview_package를 호출하세요.",
         "PREVIEW_READY": "후보 preview가 준비됐습니다. generate_only는 결과를 제공하고 manual_apply는 별도 반영 요청 때만 적용하세요.",
         "CONFLICTED": "충돌 파일은 보존됐습니다. 대상 파일을 해소한 뒤 같은 candidate revision으로 새 preview를 만드세요.",

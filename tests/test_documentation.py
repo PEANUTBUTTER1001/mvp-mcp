@@ -216,7 +216,8 @@ def test_renderer_emits_architecture_stack_and_directory_ssot(tmp_path: Path) ->
 
     architecture = package.files["docs/ARCHITECTURE.md"]
     implementation = package.files["docs/IMPLEMENTATION_PLAN.md"]
-    assert "| 분류 | 기술·버전 | 역할 | 근거 상태 | 결정·근거 |" in architecture
+    header = "| 분류 | 기술·버전 | 역할 | 근거 상태 | 결정·근거 |\n|---|---|---|---|---|"
+    assert header in architecture
     assert "| runtime | Python | 실행 환경 | CONFIRMED |" in architecture
     assert "```text\nsrc/  # [NEW]" in architecture
     assert "ARCHITECTURE.md" in implementation

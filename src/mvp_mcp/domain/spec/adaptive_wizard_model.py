@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .candidate_file_model import CandidateFileWriteReceipt
 from .candidate_lifecycle_model import AppliedCandidateCycle, CandidateLifecycle
 from .documentation_model import DocumentProfile
+from .source_plan_model import SourceCoverage, SourcePlan
 
 
 class AdaptiveRunStatus(StrEnum):
@@ -247,6 +248,9 @@ class AdaptiveWizardRun(BaseModel):
     )
     design_submission: AdaptiveWizardSubmission | None = None
     spec_id: str | None = None
+    source_plan: SourcePlan | None = None
+    """사용자가 확정한 기획안. 이전 Run과 한 줄 아이디어 Run에는 없다."""
+    source_coverage: dict[str, SourceCoverage] = Field(default_factory=dict)
     candidate_root: str | None = Field(default=None, max_length=4_000)
     candidate_write_receipts: dict[str, CandidateFileWriteReceipt] = Field(default_factory=dict)
     pending_candidate_write: str | None = None
@@ -358,6 +362,7 @@ class AdaptiveWizardRun(BaseModel):
             or self.candidate_sync_base_revision is not None
             or self.candidate_write_receipts
             or self.pending_candidate_write is not None
+            or self.source_coverage
         ):
             raise ValueError("candidate·preview·apply 정보는 DRAFT_READY 이후에만 둘 수 있습니다.")
         package_statuses = {

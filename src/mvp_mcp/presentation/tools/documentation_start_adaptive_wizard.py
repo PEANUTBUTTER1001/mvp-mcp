@@ -22,6 +22,7 @@ from mvp_mcp.domain.spec.adaptive_wizard_usecase import (
     OpenAdaptiveDesignWizardUseCase,
     StartAdaptiveWizardUseCase,
 )
+from mvp_mcp.domain.spec.source_plan_model import SourcePlanOrigin
 from mvp_mcp.presentation._safe import safe_tool
 from mvp_mcp.presentation.tools._adaptive_wizard_snapshot import adaptive_wizard_snapshot
 
@@ -52,8 +53,13 @@ def register_documentation_start_adaptive_wizard_tool(
         design_questions: list[AdaptiveWizardQuestion] | None = None,
         design_questions_json: str = "",
         suggested_answers: dict[str, str | list[str] | AdaptiveWizardSelectionAnswer] | None = None,
+        source_plan_origin: SourcePlanOrigin | None = None,
+        source_plan_path: str = "",
     ) -> str:
         """질문 schema를 반환한다. 브라우저를 열거나 답변을 기다리지 않는다.
+
+        사용자가 `/mvpmcp`·`/mvpmcp:mvpmcp`·`$mvpmcp`를 직접 입력했거나 이 서버의 Prompt를 직접
+        선택했을 때만 새로 시작한다. 그런 입력이 없는 일반 요청에는 호출하지 않는다.
 
         Codex는 `request_user_input`, Claude Code는 `AskUserQuestion`, Gemini CLI는
         `ask_user`로 반환된 질문을 표시한 뒤 `documentation_submit_adaptive_wizard_answers`에
@@ -67,6 +73,10 @@ def register_documentation_start_adaptive_wizard_tool(
         응답의 `prefilled_summary`를
         첫 질문 앞에 보여 주고, 사용자가 고치면 그 문항 값을 직접 제출한다.
         선택지의 `option_labels`를 사람에게 보여 주고 값(option)으로 제출한다.
+        `phase="intake"`에는 `source_plan_origin`이 필수다. 기획안 파일이 있으면 `file`, 대화로
+        만든 기획안을 저장했으면 `conversation`과 함께 project_root 안의 `source_plan_path`를
+        보낸다. 정한 내용이 거의 없는 한 줄 아이디어만 `none`이다. 서버는 원본을 항목으로 나눠
+        보관하고, 처리되지 않은 항목이 있으면 문서 검증을 통과시키지 않는다.
         """
 
         if phase == "intake":
@@ -75,10 +85,25 @@ def register_documentation_start_adaptive_wizard_tool(
                     "adaptive_wizard",
                     "1차 시작에는 run_id나 2차 질문을 넣을 수 없습니다.",
                     "phase=intake에는 user_request, project_root, request_key와 "
-                    "선택적 write_policy만 사용하세요.",
+                    "source_plan_origin, 선택적 write_policy만 사용하세요.",
+                )
+            if source_plan_origin is None:
+                raise PipelineError(
+                    "source_plan",
+                    "문서의 기준이 되는 기획안 원본을 정하지 않았습니다.",
+                    "source_plan_origin에 file(기존 기획안), conversation(대화를 정리해 저장한 "
+                    "기획안), none(한 줄 아이디어) 중 하나를 넣으세요. 오래된 스킬이면 갱신하세요.",
                 )
             result = _serialize_open_questions(
-                start(user_request, project_root, request_key, write_policy, suggested_answers),
+                start(
+                    user_request,
+                    project_root,
+                    request_key,
+                    write_policy,
+                    suggested_answers,
+                    source_plan_origin,
+                    source_plan_path,
+                ),
                 "intake",
             )
             warnings = suggestion_warnings(suggested_answers)
@@ -93,10 +118,12 @@ def register_documentation_start_adaptive_wizard_tool(
             or request_key
             or write_policy is not None
             or suggested_answers
+            or source_plan_origin is not None
+            or source_plan_path
         ):
             raise PipelineError(
                 "adaptive_wizard",
-                "2차 설문에는 최초 요청·경로·request_key·write_policy를 다시 넣을 수 없습니다.",
+                "2차 설문에는 최초 요청·경로·정책·기획안을 다시 넣을 수 없습니다.",
                 "phase=design에는 run_id와 design_questions를 사용하세요.",
             )
         return _serialize_open_questions(

@@ -200,6 +200,18 @@ def test_generate_only_candidate_validate_preview_keeps_project_unchanged(tmp_pa
         ),
         (
             "docs/ARCHITECTURE.md",
+            "| 분류 | 기술·버전 | 역할 | 근거 상태 | 결정·근거 |",
+            "| 분류 | 기술·버전 | 근거 상태 | 역할 | 결정·근거 |",
+            "표준 5열",
+        ),
+        (
+            "docs/ARCHITECTURE.md",
+            "| 분류 | 기술·버전 | 역할 | 근거 상태 | 결정·근거 |",
+            "| 분류 | 기술버전 | 역할 | 근거 상태 | 결정근거 |",
+            "표준 5열",
+        ),
+        (
+            "docs/ARCHITECTURE.md",
             "| Runtime | Python 3.12 | 실행 환경 | CONFIRMED | 후보 작성자가 명시한 런타임 |",
             "| Runtime | Python 3.12 | 실행 환경 | ASSUMED | 후보 작성자가 명시한 런타임 |",
             "근거 상태가 허용되지",
@@ -245,6 +257,7 @@ def test_candidate_validation_rejects_architecture_contract_violations(
 
     assert not result.valid
     assert expected_issue in "\n".join(result.issues)
+    assert observed.candidate_issues == result.issues
 
 
 def test_candidate_validation_allows_escaped_pipe_in_technology_value(tmp_path: Path) -> None:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import tomllib
 from pathlib import Path
 
 
@@ -15,6 +14,7 @@ def main() -> None:
     args = parser.parse_args()
 
     repository = Path(__file__).resolve().parents[1]
+    claude_plugin = repository / "integrations" / "claude" / "plugin"
     plugin = args.plugin_path.resolve()
     executable = args.mcp_executable.resolve()
     manifest_path = plugin / ".codex-plugin" / "plugin.json"
@@ -29,8 +29,10 @@ def main() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("name") != "mvpmcp":
         raise SystemExit("plugin.json name이 mvpmcp가 아닙니다.")
-    project = tomllib.loads((repository / "pyproject.toml").read_text(encoding="utf-8"))
-    manifest["version"] = project["project"]["version"]
+    shared_manifest = json.loads(
+        (claude_plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+    )
+    manifest["version"] = shared_manifest["version"]
     manifest["description"] = "Generate validated Human-AI repository documentation packages."
     interface = manifest.setdefault("interface", {})
     interface["shortDescription"] = "Generate a validated .mvpmcp documentation package."
@@ -41,14 +43,14 @@ def main() -> None:
         "without implementing product code."
     )
 
+    # 문서·시제품 스킬 모두 Claude Code 플러그인의 겸용 원본 한 벌을 공유한다.
+    claude_skills = claude_plugin / "skills"
     skill_path.parent.mkdir(parents=True, exist_ok=True)
     skill_path.write_text(
-        (repository / "integrations" / "codex" / "SKILL.md").read_text(encoding="utf-8"),
+        (claude_skills / "mvpmcp" / "SKILL.md").read_text(encoding="utf-8"),
         encoding="utf-8",
         newline="\n",
     )
-    # 시제품 스킬은 Claude Code 플러그인 원본 한 벌을 공유한다(문서 반영 후 사용자가 명시 실행).
-    claude_skills = repository / "integrations" / "claude" / "plugin" / "skills"
     prototype_source = claude_skills / "mvpmcpprototype" / "SKILL.md"
     prototype_path = plugin / "skills" / "mvpmcpprototype" / "SKILL.md"
     prototype_path.parent.mkdir(parents=True, exist_ok=True)

@@ -6,18 +6,35 @@ from mvp_mcp.domain.spec.adaptive_wizard_model import (
     AdaptiveWizardRun,
     AdaptiveWizardSelectionAnswer,
 )
+from mvp_mcp.domain.spec.guide_contract import (
+    ARCHITECTURE_PATH,
+    TECH_STACK_EVIDENCE_STATUSES,
+    TECH_STACK_MARKDOWN_HEADER,
+    TECH_STACK_SECTION,
+)
 from mvp_mcp.domain.spec.intake_view import scope_advice
 
 
 def adaptive_wizard_snapshot(run: AdaptiveWizardRun) -> dict[str, object]:
     """공개 Tool 응답에 필요한 영속 Run snapshot을 직렬화 가능한 값으로 만든다."""
-    return {
+    snapshot: dict[str, object] = {
         "run_id": run.id,
         "run_version": run.version,
         "status": run.status.value,
         "project_root": run.project_root,
         "write_policy": run.write_policy.value if run.write_policy is not None else None,
         "user_request": run.user_request,
+        "source_plan": (
+            {
+                "origin": run.source_plan.origin.value,
+                "path": run.source_plan.path,
+                "sha256": run.source_plan.sha256,
+                "item_count": len(run.source_plan.items),
+                "recorded_count": len(run.source_coverage),
+            }
+            if run.source_plan is not None
+            else None
+        ),
         "intake_questions": [question.model_dump(mode="json") for question in run.intake_questions],
         "intake_answers": (
             _serialize_answers(run.intake_submission.answers) if run.intake_submission else None
@@ -51,6 +68,14 @@ def adaptive_wizard_snapshot(run: AdaptiveWizardRun) -> dict[str, object]:
             cycle.model_dump(mode="json") for cycle in run.applied_candidate_cycles
         ],
     }
+    if run.candidate_root is not None:
+        snapshot["technology_stack_table"] = {
+            "relative_path": ARCHITECTURE_PATH,
+            "section": TECH_STACK_SECTION,
+            "markdown_header": TECH_STACK_MARKDOWN_HEADER,
+            "allowed_evidence_statuses": list(TECH_STACK_EVIDENCE_STATUSES),
+        }
+    return snapshot
 
 
 def _serialize_answers(

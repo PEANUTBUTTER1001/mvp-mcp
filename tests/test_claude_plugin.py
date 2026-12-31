@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -21,12 +22,17 @@ def _frontmatter(path: Path) -> dict[str, str]:
     return {key.strip(): value.strip() for key, value in pairs}
 
 
-def test_plugin_manifest_matches_project_version() -> None:
+def test_plugin_manifest_has_own_semver_not_below_project() -> None:
     manifest = json.loads((_PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
+    def parts(version: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in version.split("."))
+
     assert manifest["name"] == "mvpmcp"
-    assert manifest["version"] == project["project"]["version"]
+    # 스킬이 바뀌면 버전을 올린다. 같으면 Codex가 가져온 사본을 갱신하지 않는다.
+    assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
+    assert parts(manifest["version"]) >= parts(project["project"]["version"])
     # 서버는 클라이언트에 이미 등록되어 있으므로 플러그인이 중복 등록하지 않는다.
     assert not (_PLUGIN / ".mcp.json").exists()
 
@@ -43,10 +49,11 @@ def test_local_marketplace_points_at_plugin() -> None:
     assert (_ROOT / entry["source"]).resolve() == _PLUGIN.resolve()
 
 
-def test_skill_names_match_folders_and_prototype_is_explicit_only() -> None:
+def test_skill_names_match_folders_and_are_explicit_only() -> None:
     for name in ("mvpmcp", "mvpmcpprototype"):
-        assert _frontmatter(_PLUGIN / "skills" / name / "SKILL.md")["name"] == name
-    assert _frontmatter(_PROTOTYPE)["disable-model-invocation"] == "true"
+        frontmatter = _frontmatter(_PLUGIN / "skills" / name / "SKILL.md")
+        assert frontmatter["name"] == name
+        assert frontmatter["disable-model-invocation"] == "true"
     assert not (_ROOT / "integrations" / "claude" / "SKILL.md").exists()
 
 
@@ -70,7 +77,7 @@ def test_plugin_files_carry_no_personal_paths() -> None:
         assert "C:/Users" not in text and "C:\\Users" not in text, path
 
 
-def test_codex_sync_copies_prototype_skill(tmp_path: Path) -> None:
+def test_codex_sync_copies_shared_skills_and_plugin_version(tmp_path: Path) -> None:
     plugin = tmp_path / "mvpmcp"
     (plugin / ".codex-plugin").mkdir(parents=True)
     (plugin / ".codex-plugin" / "plugin.json").write_text('{"name": "mvpmcp"}', encoding="utf-8")
@@ -92,4 +99,14 @@ def test_codex_sync_copies_prototype_skill(tmp_path: Path) -> None:
 
     copied = plugin / "skills" / "mvpmcpprototype" / "SKILL.md"
     assert copied.read_text(encoding="utf-8") == _PROTOTYPE.read_text(encoding="utf-8")
-    assert (plugin / "skills" / "mvpmcp" / "SKILL.md").is_file()
+    skill = Path("skills") / "mvpmcp" / "SKILL.md"
+    assert (plugin / skill).read_text(encoding="utf-8") == (_PLUGIN / skill).read_text(
+        encoding="utf-8"
+    )
+    codex_manifest = json.loads(
+        (plugin / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8")
+    )
+    shared_manifest = json.loads(
+        (_PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+    )
+    assert codex_manifest["version"] == shared_manifest["version"]

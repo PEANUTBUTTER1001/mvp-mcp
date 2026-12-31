@@ -77,6 +77,7 @@ uv run scripts/install.py
 | Codex | `~/.codex/config.toml`의 `[mcp_servers.mvp-mcp]` | `~/.codex/skills/mvpmcp`, `mvpmcpprototype` |
 | Antigravity | `~/.gemini/config/mcp_config.json`(없으면 `~/.gemini/antigravity/`) | 설정 파일 옆 `skills/mvpmcp`, `mvpmcpprototype` |
 
+- 스킬은 세 서비스 공통 겸용 한 벌(`integrations/claude/plugin/skills/`)이다. 클라이언트별 질문 도구(Claude Code `AskUserQuestion`, Codex `request_user_input`, Antigravity `ask_question`)를 스킬이 골라 쓴다. Codex는 질문 도구가 **Plan 모드**(`/plan` 또는 `Shift+Tab`)에서만 생기므로 Plan 모드를 켠 뒤 `$mvpmcp`로 시작한다. Codex가 Claude 플러그인을 자동으로 가져오면(`config.toml`에 `mvpmcp@mvpmcp-local`) 설치 스크립트는 `~/.codex/skills/`에 사본을 만들지 않는다(중복 방지). 스킬을 고치면 `plugin.json`의 `version`을 올려야 Codex가 가져온 사본이 갱신된다.
 - 다시 실행하면 갱신한다(`git pull` 뒤 `uv run scripts/install.py`). 이미 등록된 서버는 건너뛰며, Claude 데스크톱
   설정에 mvp-mcp가 있으면 Claude Code 서버 등록도 건너뛴다.
 - 설정 파일은 고치기 전에 `<파일>.bak-<시각>`으로 백업하고 항목을 추가만 한다. 읽을 수 없는 설정 파일은 고치지
@@ -111,8 +112,12 @@ uv run mvp-mcp
 
 | 스킬 | 명령 | 역할 |
 |---|---|---|
-| `mvpmcp` | `/mvpmcp:mvpmcp <아이디어>` | 설문 → 후보 문서 작성·검증·반영까지. 시제품은 만들지 않고 아래 스킬을 안내 |
+| `mvpmcp` | `/mvpmcp:mvpmcp <아이디어>` | 설문 → 후보 문서 작성·검증·반영까지. 시제품은 만들지 않고 아래 스킬을 안내. 명시 호출 전용(`disable-model-invocation`) |
 | `mvpmcpprototype` | `/mvpmcp:mvpmcpprototype [문서 경로]` | 가장 최근 `.mvpmcp/*/docs/*.md`(또는 지정 경로)를 방안으로 프로토타입 스킬 원문대로 단일 HTML을 `outputs/`에 생성. 명시 호출 전용(`disable-model-invocation`) |
+
+문서 생성은 사용자가 `/mvpmcp:mvpmcp`(Codex·Antigravity는 `$mvpmcp`, Gemini는 `/mvpmcp`)를 직접 입력했을 때만
+시작한다. 명령 없는 일반 요청에는 AI가 mvp-mcp를 시작하지 않도록 스킬 설정, 서버 지침, 시작·미리보기 도구 설명에
+같은 조건을 둔다. 서버는 명령 입력 여부를 직접 확인할 수 없으므로 도구 호출 자체를 차단하지는 않는다.
 
 설치는 위 `uv run scripts/install.py`가 처리한다. 수동으로 하려면:
 
@@ -130,14 +135,17 @@ claude plugin install mvpmcp@mvpmcp-local
 ## 권장 워크플로
 
 1. `documentation_start_adaptive_wizard(phase="intake")`에 아이디어, 절대 프로젝트 루트와 작업별
-   `request_key`를 전달한다. Tool은 1차 `questions` schema를 즉시 반환한다.
-2. 질문 UI capability가 있는 클라이언트 호스트는 반환된 질문을 1~3문항 묶음으로 표시하고, 확정 답을 같은
+   `request_key`를 전달한다. Tool은 1차 `questions` schema를 즉시 반환한다. `source_plan_origin`은 필수다:
+   기획안 파일은 `file`, 대화를 정리해 저장한 기획안은 `conversation`(둘 다 `source_plan_path` 포함), 한 줄 아이디어는
+   `none`. 등록한 기획안은 항목별로 나뉘며, 처리 기록이 없거나 원문의 수치·문구가 문서에 없으면 검증·반영이 거부된다.
+   통과하면 원문과 처리 결과가 `docs/SOURCE_COVERAGE.md`에 함께 저장된다.
+2. 질문 UI capability가 있는 클라이언트 호스트는 반환된 질문을 묶음(Claude Code 최대 4문항, Codex·Antigravity 1~3문항)으로 표시하고, 확정 답을 같은
    `run_id`와 `phase="intake"`의 `documentation_submit_adaptive_wizard_answers`에 한 번 제출한다. Codex는
    사용자가 먼저 `/plan` 또는 `Shift+Tab`으로 Plan 모드를 켜 `request_user_input`을 사용할 수 있어야 한다.
    현재 확인된 Codex Desktop Default 모드는 이 native form UI를 제공하지 않는다. Claude·Gemini·Antigravity도
    각자의 native 질문 Tool과 기타 자유 입력 capability를 사전 확인해야 한다. 지원하지 않는 호스트에서는 새 Run,
    브라우저·채팅 텍스트 질문으로 우회하지 않는다.
-3. 1차 답변과 저장소 근거를 분석해 같은 `run_id`의 `phase="design"` 호출에 3~7개 맞춤 질문을
+3. 1차 답변과 저장소 근거를 분석해 같은 `run_id`의 `phase="design"` 호출에 3~10개 맞춤 질문을
    제공하고, 같은 native UI → 제출 흐름으로 2차 답변을 저장한다. 2차 제출의 `DRAFT_READY`와
    `candidate_root`를 받으면 최초 요청·두 단계 답변·저장소 근거를
    바탕으로 먼저 `documentation_update_candidate_requirements` →
@@ -168,13 +176,19 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
 
 ## 공개 Tool 분류
 
-새 문서 생성의 canonical Tool은 `documentation_start_adaptive_wizard`,
-`documentation_submit_adaptive_wizard_answers`, `documentation_wizard_run_status`,
-`documentation_update_candidate_requirements`, `documentation_update_candidate_architecture`,
-`documentation_update_candidate_delivery`, `documentation_record_candidate_test_run`,
-`documentation_record_candidate_release`, `documentation_validate_package`,
-`documentation_preview_package`, `documentation_apply_package`, `documentation_package_status`,
-`documentation_write_candidate_file` 13개이고, 구현 단계 Tool `implementation_next_task`, `implementation_task_context`, `implementation_record_evidence`, `implementation_link_root_agents`를 더해 공개 Tool은 17개다(`prototype_visual_check`는 2026-11-17 제거).
+공개 Tool은 20개다(`prototype_visual_check`는 2026-11-17 제거).
+
+| 분류 | 개수 | Tool |
+|---|---:|---|
+| 설문 진행·상태 | 3 | `documentation_start_adaptive_wizard`, `documentation_submit_adaptive_wizard_answers`, `documentation_wizard_run_status` |
+| 설문 미리보기(저장 없음) | 1 | `documentation_preview_adaptive_wizard` |
+| 후보 계약·기록 | 5 | `documentation_update_candidate_requirements`, `documentation_update_candidate_architecture`, `documentation_update_candidate_delivery`, `documentation_record_candidate_test_run`, `documentation_record_candidate_release` |
+| 후보 파일 저장 | 1 | `documentation_write_candidate_file` |
+| 기획안 대조 | 2 | `documentation_source_coverage`(조회), `documentation_record_source_coverage`(기록) |
+| 검증·미리보기·반영 | 4 | `documentation_validate_package`, `documentation_preview_package`, `documentation_apply_package`, `documentation_package_status` |
+| 구현 단계 | 4 | `implementation_next_task`, `implementation_task_context`, `implementation_record_evidence`, `implementation_link_root_agents` |
+
+`documentation_preview_adaptive_wizard`는 읽기 전용(`readOnlyHint`)이며 Run을 만들지 않고 1·2차 질문과 답을 실제 시작·제출 규칙으로 검증한다. Codex는 질문 UI가 Plan 모드에만 있고 Plan 모드에서는 저장 호출을 하지 않으므로, Plan 모드에서 이 도구로 설문을 끝내고 계획 실행(기본 모드)에서 같은 값으로 시작·제출·후보 작성을 한다.
 기존 spec_id Tool 10개는 직접 대체된 뒤 이번 breaking release에서 **제거 완료**됐다.
 전체 inventory와 migration 근거는
 [`progress/MCP_PUBLIC_TOOL_TRANSITION_AUDIT.md`](progress/MCP_PUBLIC_TOOL_TRANSITION_AUDIT.md)를 참고한다.
@@ -218,10 +232,12 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
 - canonical 시작 호출은 `write_policy`를 생략한다. 서버는 기본 `safe_auto_apply`를 Run에 고정하며,
   1차·2차 native 질문 schema에서 파일 반영 정책을 묻지 않는다. 사용자가 후보만 명시적으로 요청하면
   `write_policy=generate_only`를 전달할 수 있으며, 이후 정책은 Run 동안 바꿀 수 없다.
-- 1차 질문 schema는 작업 유형, 산출물 유형, 대상 맥락, 문제·목표, 영향 사용자, MVP 범위, 성공 기준,
-  제약·위험, 기술 스택 선호를 묻고, 선택한 작업 유형에 맞는 3개 세부 문항만 표시한다.
-- 2차 질문 schema는 최초 요청·1차 답변·저장소 근거를 바탕으로 모델이 만든 3~7개 질문만 표시한다. 1차
-  문항을 반복하지 않는다. 제품 UI에는 자주 하는 작업, 시각 톤, Seed/Main color를 필수로 묻고 웹 앱에는 반응형 동작 문항을 추가한다.
+- 1차 질문 schema는 작업 유형, 만들 것, 쓰는 곳, 분야, 불편한 점, 바라는 변화, 성공 기준, 처음 쓸 사람,
+  제약·위험, 기술 선호, 기존 프로젝트 위치를 묻고, 선택한 작업 유형에 맞는 세부 문항(새 프로젝트 2개, 그 외 3개)만
+  표시한다. 첫 버전 기능 범위는 2차에서 묻는다.
+- 2차 질문 schema는 최초 요청·1차 답변·저장소 근거를 바탕으로 모델이 만든 3~10개 질문만 표시한다. 1차
+  문항을 반복하지 않는다. 제품이면 자주 하는 작업, 새 프로젝트·기능 추가면 첫 버전 필수 기능을 반드시 묻고, AI가 채운
+  1차 답은 `confirm_*` 문항으로 확인받는다. 색·분위기·웹 반응형은 필수로 묻지 않는다.
 - 선택형 schema의 `options`는 최대 20개다. `multiselect`에는 `max_selections`(최대 20)를 둘 수 있고,
   `allow_other=true`일 때 마지막 native **기타(직접 입력)** 값을 허용한다. 기타는
   `{"selected": ["기존 선택값"], "other_text": "자유 입력"}`로, 일반 선택은 기존 `str` 또는 `list[str]`로
@@ -236,8 +252,8 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
 - localhost HTTP form·`file://` URL·URL elicitation을 제품 경로로 사용하지 않는다. 서버는 질문 schema와
   Run·답변·후보 저장 기록을 영속하며, 실제 UI는 각 MCP 클라이언트 호스트가 지원할 때만 제공된다. 현재 Codex Desktop
   Default 모드의 native form 표시는 지원되지 않음이 실제 테스트로 확인됐다.
-- 2차 제출 결과는 Run 전용 candidate root를 발급한다. 제품 UI는 서버가 디자인 문서·토큰·HTML·REVIEW를
-  먼저 초기화하고, 모델은 나머지 본문을 작성해 후보 저장 Tool로 전달한다. MCP는 후보 저장과
+- 2차 제출 결과는 Run 전용 candidate root를 발급한다. 서버는 디자인 문서·토큰·HTML·REVIEW를
+  만들지 않으며, 모델이 문서 본문을 작성해 후보 저장 Tool로 전달한다. MCP는 후보 저장과
   deterministic 검증·preview·충돌 보존·원자 반영을 맡는다.
 - `documentation_preview_package`는 `safe_auto_apply`일 때 실제 반영까지 수행할 수 있으므로
   destructive Tool로 표시된다. 다른 정책에서는 대상 프로젝트를 바꾸지 않는다.
@@ -286,7 +302,8 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
     │   ├── TEST_PLAN.md
     │   ├── RELEASE_RUNBOOK.md
     │   ├── SECURITY_PRIVACY.md     # 위험 신호가 있을 때
-    │   └── MIGRATION_PLAN.md       # 기존 데이터 변경 시
+    │   ├── MIGRATION_PLAN.md       # 기존 데이터 변경 시
+    │   └── SOURCE_COVERAGE.md      # 기획안을 등록했을 때(서버가 생성)
     ├── api/
     │   └── openapi.yaml            # HTTP API 제공·변경 시
     ├── prototype/                  # 이전 Run 호환용(새 Run은 만들지 않음)
@@ -299,13 +316,17 @@ spec_id 경로의 Tool이며 이번 breaking release에서 **제거 완료**됐�
 확인 진술을 충족한 1인·로컬 프로토타입만 세 실행 문서를 `DELIVERY_CHECKLIST.md`로 합쳐 핵심
 4문서를 생성한다. 위험 또는 운영 조건이 생기거나 확인 진술이 빠지면 자동으로 6문서로 승격한다.
 `SECURITY_PRIVACY.md`와 `MIGRATION_PLAN.md`는 조건부 문서이므로 일반 프로젝트는 6개, 위험과
-데이터 변경이 모두 있는 프로젝트는 8개 Markdown 문서가 된다.
+데이터 변경이 모두 있는 프로젝트는 8개 Markdown 문서가 된다. 기획안을 등록한 Run은 서버가 만드는
+`SOURCE_COVERAGE.md`가 여기에 1개 더해진다.
 `openapi.yaml`과 HTML은 문서 수에 포함하지 않는 보조 산출물이다.
 
 각 Markdown 문서는 가이드의 전체 목적·목차를 유지한다. 해당 없는 절은 삭제하지 않고
 근거가 있는 `해당 없음` 또는 후속 계획을 남겨 구조 비교와 인수인계가 가능하게 한다.
 `docs/ARCHITECTURE.md`는 기술 선택의 근거 상태를 포함한 `## 기술 스택` 표와
 `[KEEP/NEW/MODIFY/REMOVE/OPTIONAL]` 라벨을 쓴 `## 디렉터리 구조`를 기술 SSOT로 둔다.
+기술 스택 표의 머리글·구분선과 허용 근거 상태는 2차 제출의 `DRAFT_READY` 응답과 후보가 있는 Run의
+`documentation_wizard_run_status` 응답에서 `technology_stack_table`로 제공한다.
+머리글 검증 실패 시 오류에 교정용 Markdown을 반환한다.
 
 ## HTML 프로토타입 계약
 
@@ -338,6 +359,6 @@ uv run pytest -q
 구조와 도구 목록은 테스트가 강제한다. 의존성 조립은 `src/mvp_mcp/main.py::build()`에만 두고,
 도메인 계층에는 MCP·저장소 드라이버·렌더러 의존성을 넣지 않는다.
 
-개인 Codex 플러그인은 `scripts/sync_codex_plugin.py`로 저장소의 `integrations/codex/SKILL.md`, Claude 플러그인의
-`mvpmcpprototype/SKILL.md`, 실행 파일 경로를 플러그인 원본에 동기화한 뒤 공식 cachebuster·validation·재설치 흐름을 사용한다.
+개인 Codex 플러그인은 `scripts/sync_codex_plugin.py`로 공용 Claude 플러그인의 두 스킬과 버전, 실행 파일 경로를
+플러그인 원본에 동기화한 뒤 공식 cachebuster·validation·재설치 흐름을 사용한다.
 설치 캐시는 직접 수정하지 않는다.

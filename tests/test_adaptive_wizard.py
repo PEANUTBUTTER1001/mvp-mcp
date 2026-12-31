@@ -13,6 +13,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from mvp_mcp.core.exceptions import PipelineError
 from mvp_mcp.data.spec.candidate_package_repository import CandidatePackageRepository
+from mvp_mcp.data.spec.source_plan_file_reader import SourcePlanFileReader
 from mvp_mcp.data.spec.spec_repository_impl import InMemorySpecRepository
 from mvp_mcp.data.spec.sqlite_adaptive_wizard_run_repository import (
     SqliteAdaptiveWizardRunRepository,
@@ -136,7 +137,7 @@ def _wire(
     scope = ScopeMvpUseCase(specs, templates)
     candidates = CandidatePackageRepository(str(tmp_path / "server-output"))
     return (
-        StartAdaptiveWizardUseCase(runs, clock),
+        StartAdaptiveWizardUseCase(runs, clock, SourcePlanFileReader()),
         OpenAdaptiveDesignWizardUseCase(runs, clock),
         SubmitAdaptiveWizardAnswersUseCase(runs, clock),
         CreateAdaptiveWizardDraftUseCase(runs, specs, templates, scope, candidates, clock),
@@ -273,16 +274,18 @@ def test_sqlite_run_survives_repository_recreation(tmp_path: Path) -> None:
 
 def test_mcp_tools_return_schemas_then_accept_native_answers(tmp_path: Path) -> None:
     async def scenario() -> None:
-        start, design, submit, create_draft, _get_run, _specs = _wire(tmp_path)
+        start, design, submit, create_draft, get_run, _specs = _wire(tmp_path)
         server = FastMCP("adaptive_wizard_test")
         register_documentation_start_adaptive_wizard_tool(server, start, design)
         register_documentation_submit_adaptive_wizard_answers_tool(server, submit, create_draft)
+        register_documentation_wizard_run_status_tool(server, get_run)
 
         async with create_connected_server_and_client_session(server) as client:
             opened_response = await client.call_tool(
                 "documentation_start_adaptive_wizard",
                 {
                     "phase": "intake",
+                    "source_plan_origin": "none",
                     "user_request": "mvp-mcp Wizard를 개선해줘",
                     "project_root": "C:/workspace/mvp-mcp",
                     "request_key": "mcp-request-0005",
@@ -329,6 +332,20 @@ def test_mcp_tools_return_schemas_then_accept_native_answers(tmp_path: Path) -> 
             ready = json.loads(ready_response.content[0].text or "{}")
             assert ready["status"] == "DRAFT_READY"
             assert ready["candidate_root"]
+            assert ready["technology_stack_table"] == {
+                "relative_path": "docs/ARCHITECTURE.md",
+                "section": "기술 스택",
+                "markdown_header": (
+                    "| 분류 | 기술·버전 | 역할 | 근거 상태 | 결정·근거 |\n|---|---|---|---|---|"
+                ),
+                "allowed_evidence_statuses": ["CONFIRMED", "DETECTED", "RECOMMENDED", "UNRESOLVED"],
+            }
+            status_response = await client.call_tool(
+                "documentation_wizard_run_status", {"run_id": ready["run_id"]}
+            )
+            assert status_response.isError is False
+            resumed = json.loads(status_response.content[0].text)
+            assert resumed["technology_stack_table"] == ready["technology_stack_table"]
 
     asyncio.run(scenario())
 
@@ -345,6 +362,7 @@ def test_mcp_run_status_recovers_open_intake_questions_by_run_id(tmp_path: Path)
                 "documentation_start_adaptive_wizard",
                 {
                     "phase": "intake",
+                    "source_plan_origin": "none",
                     "user_request": "중단된 native 질문을 재개해줘",
                     "project_root": "C:/workspace/mvp-mcp",
                     "request_key": "mcp-status-request-0006",
@@ -363,6 +381,7 @@ def test_mcp_run_status_recovers_open_intake_questions_by_run_id(tmp_path: Path)
             assert resumed["intake_questions"] == opened["questions"]
             assert "intake_questions" in resumed["resume_hint"]
             assert resumed["candidate_root"] is None
+            assert "technology_stack_table" not in resumed
 
     asyncio.run(scenario())
 

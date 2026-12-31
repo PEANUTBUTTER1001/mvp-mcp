@@ -115,7 +115,7 @@ def test_codex_appends_server_once_with_backup_and_copies_skills(tmp_path: Path)
     assert len(list(config.parent.glob("config.toml.bak-*"))) == 1
     skills = tmp_path / ".codex" / "skills"
     assert (skills / "mvpmcp" / "SKILL.md").read_text(encoding="utf-8") == (
-        _ROOT / "integrations" / "codex" / "SKILL.md"
+        _ROOT / "integrations" / "claude" / "plugin" / "skills" / "mvpmcp" / "SKILL.md"
     ).read_text(encoding="utf-8")
     assert (skills / "mvpmcpprototype" / "SKILL.md").read_text(
         encoding="utf-8"
@@ -137,7 +137,11 @@ def test_antigravity_keeps_existing_servers_and_adds_only_mvp_mcp(tmp_path: Path
     assert servers["git"] == {"command": "git-mcp"}
     assert servers["mvp-mcp"]["args"][-2:] == ["run", "mvp-mcp"]
     for name in ("mvpmcp", "mvpmcpprototype"):
-        assert (config.parent / "skills" / name / "SKILL.md").is_file()
+        skill = Path("skills") / name / "SKILL.md"
+        source = _ROOT / "integrations" / "claude" / "plugin" / skill
+        assert (config.parent / skill).read_text(encoding="utf-8") == source.read_text(
+            encoding="utf-8"
+        )
 
 
 def test_antigravity_empty_or_bom_config_counts_as_empty(tmp_path: Path) -> None:
@@ -199,3 +203,16 @@ def test_root_launchers_run_installer_with_correct_line_endings() -> None:
     assert b"\r\n" not in unix
     attributes = (_ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "*.sh text eol=lf" in attributes and "*.cmd text eol=crlf" in attributes
+
+
+def test_codex_skips_local_skills_when_plugin_is_imported(tmp_path: Path) -> None:
+    config = tmp_path / ".codex" / "config.toml"
+    config.parent.mkdir()
+    config.write_text('[plugins."mvpmcp@mvpmcp-local"]\nenabled = true\n', encoding="utf-8")
+
+    assert _run(tmp_path, None, "--host", "codex") == 0
+    assert not (tmp_path / ".codex" / "skills").exists()
+
+    config.write_text('[plugins."mvpmcp@mvpmcp-local"]\nenabled = false\n', encoding="utf-8")
+    assert _run(tmp_path, None, "--host", "codex") == 0
+    assert (tmp_path / ".codex" / "skills" / "mvpmcp" / "SKILL.md").is_file()

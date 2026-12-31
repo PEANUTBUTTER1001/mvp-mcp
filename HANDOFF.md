@@ -4,6 +4,30 @@
 > 현재 상태: **클론 후 한 줄 설치 스크립트·mvpmcp 플러그인(문서 스킬 + 시제품 스킬)·서버 흐름의 시제품 단계 분리 완료**(디자인 분리 1단계·요청 확정값 묻지 않기 위). 질문은 클라이언트 자체 질문 UI로만 진행한다.
 > 단계 0~14의 Run·candidate·write_policy 계약은 그대로 유지한다.
 
+## 2026-12-16 기획안 누락 차단 (공개 Tool 20개, 플러그인 0.2.5)
+
+- 원인: 기획안 전문이 서버에 전달되지 않았고, 서버 검증은 문서 구조만 확인해 원본 항목이 빠져도 통과했다.
+- 시작 Tool에 `source_plan_origin`(`file`·`conversation`·`none`, 필수)과 `source_plan_path` 추가. 서버가 원본을 `SRC-001` 항목으로 나눠 Run에 보관한다(`domain/spec/source_plan_policy.py`).
+- `documentation_source_coverage`(조회)·`documentation_record_source_coverage`(기록) 추가. 미기록, 없는 위치, 사라진 수치·따옴표 문구·URL·색상값·핵심어가 있으면 `_inspect`에서 무효가 되어 validate·preview·apply가 모두 막힌다. 통과하면 서버가 `docs/SOURCE_COVERAGE.md`를 만든다.
+- 등록한 요구사항·TASK·TEST ID가 담당 문서에 없으면 역시 무효다.
+- 대화로 만든 기획안은 `확정`·`보류`·`제외`·`미정`·`대화 확인 목록` 제목과 사용자 발언 표가 있어야 등록된다.
+- 한계: 서버는 채팅을 볼 수 없고 글자·수치의 존재만 검사한다. 뜻이 바뀐 문장과 대화 확인 목록에서 빠진 발언은 잡지 못한다.
+- 미확인: 실제 클라이언트에서 모델이 문서를 새로 생성하는 전체 흐름.
+
+## 2026-11-17 Codex Plan 모드 설문 미리보기 (이 절이 아래 Codex 안내보다 우선)
+
+- 원인: Codex는 질문 UI(`request_user_input`)가 Plan 모드에만 있고, Plan 모드에서는 Run을 저장하는 시작 호출을 하지 않아 설문을 시작할 수 없었다.
+- `documentation_preview_adaptive_wizard`(읽기 전용, 공개 Tool 18개): `PreviewAdaptiveWizardUseCase`(Clock만 의존)가 1차 질문·1차 답·2차 질문·2차 답을 실제 시작·제출과 같은 함수로 검증한다(2차 질문 검증·색 답 검증 헬퍼를 2차 열기·제출과 공유).
+- 겸용 스킬 'Codex: Plan 모드 설문 → 계획 실행 저장': Plan 모드는 미리보기만 쓰고 확정값을 계획에 JSON 블록으로 적는다. 계획 실행(기본 모드)에서 시작 → 1차 제출 → 2차 열기 → 2차 제출 → 후보 작성. 실행 중 검증 오류는 질문 없이 중단·보고. 계획 실행은 문서 저장 승인일 뿐 제품 코드 구현 승인 아님. 플러그인 0.2.2.
+- 미확인: Codex Plan 모드가 읽기 전용 MCP 도구 호출을 실제로 허용하는지(서버·Codex 재시작 후 확인 필요).
+
+## 2026-11-17 mvpmcp 스킬 세 서비스 겸용
+
+- 원인: Codex가 Claude Code 플러그인(`mvpmcp@mvpmcp-local`)을 자동으로 가져와(`claude-cowork` 가져오기) `AskUserQuestion` 전제의 Claude 전용 스킬이 Codex에서 실행되어 시작 단계에서 중단됐다.
+- 플러그인 `skills/mvpmcp/SKILL.md`를 Claude Code·Codex·Antigravity 겸용으로 재작성: 질문 도구 표(`AskUserQuestion` 최대 4문항·1:1 / `request_user_input` Plan 모드·1~3개씩 / `ask_question` 1~3개씩), Codex Plan 모드 안내, `PLEASE IMPLEMENT THIS PLAN` 비승인.
+- 설치 스크립트·`sync_codex_plugin.py`는 Codex·Antigravity에도 이 겸용 스킬 한 벌을 복사한다. `integrations/codex|antigravity|gemini` 지침 파일은 참고용으로 유지(설치 원본 아님).
+- Codex 중복 정리: 플러그인 0.2.1(버전이 같으면 Codex가 가져온 사본을 갱신하지 않음). Codex `config.toml`에 `mvpmcp@mvpmcp-local`이 켜져 있으면 설치 스크립트가 `~/.codex/skills/` 복사를 건너뜀. 백업 이름 충돌 시 번호 부여.
+
 ## 2026-11-17 클론 후 한 줄 설치 (`uv run scripts/install.py`)
 
 - 표준 라이브러리만 쓰는 `scripts/install.py`가 Claude Code(`claude` 명령)·Codex(`~/.codex`)·Antigravity

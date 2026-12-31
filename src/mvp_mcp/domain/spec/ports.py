@@ -82,6 +82,14 @@ class RepositoryDocumentationExporter(Protocol):
     def status(self, spec_id: str, project_root: str) -> ManagedPackageStatus: ...
 
 
+class SourcePlanReader(Protocol):
+    """사용자가 확정한 기획안 원본 읽기 Port."""
+
+    def read(self, project_root: str, path: str) -> tuple[str, str]:
+        """프로젝트 기준 상대 경로와 전문을 반환한다. 읽을 수 없으면 ``ValueError``."""
+        ...
+
+
 class ProjectRootTextFile(Protocol):
     """대상 프로젝트 루트의 사람 소유 텍스트 파일(예: AGENTS.md) 읽기·조건부 교체 Port.
 

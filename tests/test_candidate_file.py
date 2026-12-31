@@ -511,7 +511,7 @@ def test_composed_mcp_writes_all_files_and_completes_policy_without_shell(
         async with create_connected_server_and_client_session(build()) as client:
             tools = await client.list_tools()
             tool = next(t for t in tools.tools if t.name == "documentation_write_candidate_file")
-            assert len(tools.tools) == 17
+            assert len(tools.tools) == 20
             assert tool.annotations.idempotentHint and not tool.annotations.readOnlyHint
             version = s.run.version
             for index, path in enumerate(sorted(source.rglob("*.md"))):
@@ -568,6 +568,76 @@ def test_composed_mcp_writes_all_files_and_completes_policy_without_shell(
                 "PREVIEW_READY" if policy is WritePolicy.GENERATE_ONLY else "APPLIED"
             )
             assert (s.project / ".mvpmcp").exists() == (policy is not WritePolicy.GENERATE_ONLY)
+
+    asyncio.run(scenario())
+
+
+def test_mcp_recovers_technology_stack_in_same_run(tmp_path: Path, monkeypatch) -> None:
+    s = _system(tmp_path, WritePolicy.SAFE_AUTO_APPLY)
+    _write_valid_mvp_candidate(s.root)
+    relative_path = "docs/ARCHITECTURE.md"
+    architecture = s.root / relative_path
+    original = architecture.read_text(encoding="utf-8")
+    wrong_header = "| 분류 | 기술 | 역할 | 근거 상태 | 결정·근거 |\n|---|---|---|---|---|"
+    bad_content = original.replace("기술·버전", "기술", 1)
+    assert wrong_header in bad_content
+    architecture.write_text(bad_content, encoding="utf-8")
+    monkeypatch.setenv("MVP_OUTPUT_DIR", str(tmp_path / "server-output"))
+    monkeypatch.setenv("MVP_ADAPTIVE_WIZARD_DB_PATH", str(tmp_path / "adaptive-runs.sqlite3"))
+
+    async def scenario() -> None:
+        async with create_connected_server_and_client_session(build()) as client:
+
+            async def call(name: str, **args):
+                response = await client.call_tool(name, {"run_id": s.run.id, **args})
+                assert not response.isError, response.content
+                return json.loads(response.content[0].text)
+
+            resumed = await call("documentation_wizard_run_status")
+            before = await call("documentation_package_status")
+            failed = await call(
+                "documentation_validate_package",
+                run_version=before["run_version"],
+                candidate_revision=before["current_candidate_revision"],
+            )
+            assert not failed["valid"] and failed["issues"] == before["candidate_issues"]
+            (issue,) = failed["issues"]
+            assert "docs/ARCHITECTURE.md" in issue and "## 기술 스택" in issue
+            _, repair = issue.split("\n\n", 1)
+            assert repair == resumed["technology_stack_table"]["markdown_header"]
+            previous_hashes = {
+                file["relative_path"]: file["sha256"] for file in before["candidate_files"]
+            }
+
+            result = await call(
+                "documentation_write_candidate_file",
+                expected_run_version=failed["run_version"],
+                relative_path=relative_path,
+                content=bad_content.replace(wrong_header, repair, 1),
+                expected_file_sha256=previous_hashes[relative_path],
+                idempotency_key="repair-technology-stack-0001",
+            )
+            assert result["status"] == "UPDATED"
+            after = await call("documentation_package_status")
+            assert after["current_candidate_revision"] != before["current_candidate_revision"]
+            current_hashes = {
+                file["relative_path"]: file["sha256"] for file in after["candidate_files"]
+            }
+            assert current_hashes == previous_hashes | {relative_path: _hash(original)}
+            valid = await call(
+                "documentation_validate_package",
+                run_version=after["run_version"],
+                candidate_revision=after["current_candidate_revision"],
+            )
+            assert valid["valid"], valid
+            preview = await call(
+                "documentation_preview_package",
+                run_version=valid["run_version"],
+                candidate_revision=valid["candidate_revision"],
+            )
+            assert preview["status"] == "APPLIED"
+            applied_file = s.project / ".mvpmcp" / s.run.spec_id / relative_path
+            assert applied_file.read_text(encoding="utf-8") == original
 
     asyncio.run(scenario())
 
